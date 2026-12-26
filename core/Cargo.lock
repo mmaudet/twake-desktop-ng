@@ -2974,6 +2974,7 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "secret-service",
+ "security-framework",
  "serde",
  "serde_json",
  "thiserror",
@@ -3006,6 +3007,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "twake-service"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "serde_json",
+ "tracing",
+ "twake-core",
+ "twake-index",
+]
+
+[[package]]
 name = "twake-sync"
 version = "0.1.0"
 dependencies = [
@@ -3018,7 +3031,23 @@ dependencies = [
  "tracing-subscriber",
  "twake-core",
  "twake-index",
+ "twake-service",
  "zip",
+]
+
+[[package]]
+name = "twake-vfs-macos"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "libc",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+ "twake-core",
+ "twake-index",
+ "twake-service",
 ]
 
 [[package]]

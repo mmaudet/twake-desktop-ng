@@ -235,6 +235,8 @@ Règles appliquées par `will-navigate` et `setWindowOpenHandler` de chaque fen�
 Quand le chargement principal échoue faute de réseau (`did-fail-load`, ou service signalant `offline`), la
 fenêtre affiche une page locale de Twake Desktop NG : « <Application> a besoin du réseau », Réessayer, « Ouvrir
 Drive (disponible hors ligne) », et se **recharge seule** au retour du réseau (événement `status` du service).
+Si l'espace répond, mais pas cette application (son adresse, son certificat…), la page dit « <Application> ne répond
+pas » : les autres fenêtres restent en ligne, et celle-ci se recharge seule quand l'application répond.
 Une application déjà chargée qui perd le réseau garde sa page ; ses requêtes échouent comme dans un navigateur.
 
 ---
@@ -527,14 +529,14 @@ la fenêtre Drive (voir `docs/questions-en-attente.md`).
 Code : `app/src/apps/` (`hosts.ts` adresses et règles de navigation, `mango.ts` sous-ensemble de Mango,
 `cache.ts` copies des réponses, `drive-offline.ts` réponses hors ligne, `windows.ts` fenêtres et interception,
 `preload.ts`), branché dans `app/src/main/main.ts`. Service : `tree.list` donne aussi `dir_id, rev, md5, mime,
-mtime`, et `twake-sync` répond à `item.info {id | path}` (`core/crates/twake-sync/src/rpc.rs`). Vérification :
+mtime`, et `twake-sync` répond à `item.info {id | path}` (`core/crates/twake-service/src/rpc.rs`). Vérification :
 `bin/e2e apps` (instance `alice`, vrai `twake-sync`, vraie coupure du réseau), `pnpm --filter twake-desktop-ng-app
 test` (tests `tests/unit/apps.test.ts`), suite `wizard` de `bin/e2e app`. Captures : `app/screenshots/12-apps-*`.
 
 | Point | Réalisation |
 |---|---|
 | Session web partagée (1.1) | La page de connexion de l'assistant est chargée dans `persist:twake-apps`, la partition des fenêtres d'applications : le cookie `sess-…` (persistant, domaine parent, `HttpOnly`) ouvre Drive, Paramètres… sans seconde connexion, aussi après redémarrage. Le jeton OAuth de l'appareil reste dans le coffre (ADR 015), jamais dans une page. Session expirée ou absente : la page de connexion de l'espace s'affiche dans la fenêtre de l'application, et la connexion faite là sert à toutes. « Déconnecter cet appareil » : `DELETE /auth/login`, partition vidée (`clearStorageData`), copies effacées. |
-| Lanceur | Toutes les applications installées (`GET /apps/`, sauf `onboarding`, application technique de premier lancement), Drive en premier, « Accueil » (application `home`) en dernier ; liste gardée dans `<userData>/apps.json` pour l'affichage hors ligne. |
+| Lanceur | Toutes les applications installées (`GET /apps/`, sauf `onboarding`, application technique de premier lancement, et celles que l'espace cache de son Accueil web : réglages `apps.hidden` et `apps.hidden-in-home` de `GET /settings/flags`, lus à chaque nouvelle liste ; illisibles, on garde ce qu'ils cachaient la dernière fois), Drive en premier, « Accueil » (application `home`) en dernier ; liste gardée dans `<userData>/apps.json` pour l'affichage hors ligne et pour le nom des fenêtres, applications cachées comprises (un lien peut les ouvrir). |
 | Fenêtres | Une `BaseWindow` par application, page web dans une `WebContentsView` (bac à sable, isolation, aucun pont, aucune IPC) ; titre « Twake Drive — alice-drive.… » (domaine toujours visible) ; menu natif Navigation (Précédent, Suivant, Recharger, Accueil) et Fenêtre (Ouvrir dans le navigateur, Copier l'adresse, Twake Desktop NG). Windows : `AppUserModelID` par application (non essayé). |
 | Liens | Même application → même fenêtre ; autre application de l'espace (navigation ou `window.open`) → sa fenêtre, ouverte ou mise au premier plan ; pages de l'espace (connexion, consentement) → même fenêtre ; page étrangère atteinte par une redirection de l'espace (OIDC) → ses propres navigations restent dans la fenêtre ; tout le reste (`http`, `https`, `mailto:`, `tel:`) → `shell.openExternal`. |
 | Interception | `protocol.handle('https')` sur la partition, dans le processus principal, sans port ni certificat. En ligne, chaque requête part au réseau par la pile de la partition (`net.request`, cookies de la session) ; **`ses.fetch` ne convient pas** : il suit lui-même les redirections (la page garde la première adresse : la page de connexion s'affichait sous l'adresse de Drive) et, avec `redirect: 'manual'`, échoue (« Redirect was cancelled », Electron 45). Les redirections sont rendues à Chromium (statut 3xx + `Location`). Réponses locales et copies : seulement pour la fenêtre Drive (hôte de Drive, ou requêtes vers l'espace dont `initiatorOrigin` est Drive). WebSocket `/realtime/` non interceptée. |

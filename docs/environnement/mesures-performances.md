@@ -2,7 +2,8 @@
 
 _2026-12-16, agent Claude Code ; Windows (c) et (d) le 2026-12-22 (P28), moteur Windows revu le 2026-12-22 (P52).
 Non relu par Ben. Client Linux
-(`twake-sync` + FUSE) ; Windows (`twake-vfs`, Cloud Files) : § « Windows »._
+(`twake-sync` + FUSE) ; Windows (`twake-vfs`, Cloud Files) : § « Windows » ; macOS (`twake-vfs-macos`, File Provider) :
+§ « macOS », le 2026-12-26._
 
 ## En bref
 
@@ -20,6 +21,8 @@ Windows (`twake-vfs`, VM, sans latence ajoutée, § « Windows ») après la ref
 lancement et de relève ; parcours complet du démarrage 1,8 s dans le service), (c) **22,9 s** (69,9 s avant ; arbre
 local identique au serveur), (d) **0,34 s** (19,6 s avant). Le moteur ne regarde plus que les chemins signalés par le
 système, et reconnaît un élément inchangé à son identifiant NTFS et ses dates sans l'ouvrir (§ « Windows : moteur revu »).
+
+macOS (File Provider, 2026-12-26, sans latence ajoutée, § « macOS ») : (a) **20,7 s**, (b) **0,45 s** au plus, (d) **0,32 s** au plus. (c) **31 à 34 s** pour un seuil de 30 s, à refaire depuis la correction du moteur.
 
 Trois **points chauds** trouvés et corrigés côté Linux et fenêtre Drive (détail plus bas) :
 
@@ -109,7 +112,7 @@ moteur de rendu.
    SQLite : 100 lectures de 10 000 lignes pour un dossier de 10 000 éléments. Effet secondaire voulu : une lecture de
    dossier en cours voit une liste cohérente même si le dossier change pendant ce temps (comme un système de fichiers
    local).
-2. **`tree.list`** (`twake-core/src/views.rs`, `store.rs`, `twake-sync/src/rpc.rs`) :
+2. **`tree.list`** (`twake-core/src/views.rs`, `store.rs`, `twake-service/src/rpc.rs`) :
    - les agrégats d'un sous-arbre (`subtree_stats` : taille, nombre de fichiers, disponibles, épinglés) sont gardés
      en mémoire **tant que la base ne change pas** : `PRAGMA data_version` (écritures des autres connexions : moteur,
      FUSE) et `total_changes()` (écritures de cette connexion) inchangés. Le parcours récursif emporte les colonnes
@@ -299,8 +302,23 @@ Drives partagés, éviction du cache et corrections des cas particuliers ajouté
 - (c) 1 000 changements : **28,2 s** (30,1 s sous forte charge), arbre local identique au serveur (0 écart) ; seuil 30 s ✅.
 - (d) création sur le serveur → disque **0,39 s** (médiane), renommage 0,71 s, corbeille 0,74 s ; suppression locale → corbeille Twake 0,63 à 0,72 s ; enregistrements d'éditeur toujours des nouvelles versions ; seuil 2 s ✅.
 
+## macOS (`twake-vfs-macos`, File Provider, 2026-12-26)
+
+Première série, faite à la main dans le vrai dossier du Finder. L'application est le paquet signé, sur un Mac Apple M4 Pro (14 cœurs, 24 Go, macOS 27.2.1). Le serveur est un cozy-stack 1.6.78 sur le même Mac, **sans latence ajoutée**. L'espace contient le jeu `large` (100 000 éléments) et un dossier de 10 000 fichiers. Les changements « du serveur » passent par l'API, comme ceux d'un autre appareil. Ceux du poste, et ce qui y est visible, passent par l'application d'essai (`macos/Dev`, `--serve`), qui lit et écrit dans le dossier. Le Mac servait à autre chose pendant les mesures.
+
+- (a) première synchro, du clic sur « Autoriser » à « à jour » : **20,7 s** pour 110 002 éléments ; mémoire la plus haute 44 Mo pour le service, 19 Mo pour l'extension ; seuil 60 s ✅. macOS ne connaît alors que la racine : il découvre un dossier quand on l'ouvre.
+- (b) service arrêté puis relancé sans changement : à jour **0,23 à 0,45 s** après son lancement (4 essais) ; seuil 5 s ✅.
+- (c) 1 000 changements, 500 dans le dossier pendant une pause et 500 sur le serveur (50 dossiers, 200 fichiers créés, 150 renommés, 100 supprimés de chaque côté) : contenu identique des deux côtés **31,2 et 33,6 s** après la reprise (0 écart, 0 conflit, 0 opération en échec) ; seuil 30 s ❌ de peu. Mesuré avant la correction ci-dessous, à refaire sur une machine au repos.
+- (d) fichier créé sur le serveur, visible dans le dossier : **0,27 à 0,32 s** (3 essais) ; seuil 2 s ✅.
+- Dossier de 10 000 fichiers : **15,6 s** à la première ouverture, 0,21 s ensuite. macOS enregistre alors les entrées une par une, et un changement du serveur attend qu'il ait fini : 67 s juste après cette ouverture.
+- 1 000 fichiers créés par un autre appareil en 34,8 s : tous visibles 11,6 s après le dernier.
+- `fileproviderd`, le programme de macOS qui tient le dossier : 84 % d'un cœur au plus fort de l'ouverture du gros dossier, puis environ 2 %.
+
+Point chaud corrigé (`twake-service/src/engine.rs`, donc sous Linux aussi) : le moteur lisait les changements du serveur dès le début du cycle, mais ne les annonçait au dossier qu'après avoir envoyé tous les nôtres. Dans (c), rien de ce qui venait du serveur n'apparaissait avant la fin de l'envoi (16,1 s), et tout n'était visible qu'à 26,0 s. Il l'annonce maintenant avant d'envoyer, comme Windows : vérifié dans le Finder, les changements du serveur arrivent pendant l'envoi. Les durées de ce passage ne comptent pas, la machine compilait autre chose (charge de 150 à 180 pour 14 cœurs).
+
 ## Pas mesuré, limites
 
+- **macOS** : latence réseau ajoutée ; (c) après correction ; fenêtre Drive hors ligne et `tree.list` ; copie et suppression en nombre dans le Finder ; Mac au repos. Les scripts de cette série ne sont pas dans le dépôt.
 - **Windows** : latence réseau ajoutée (Linux : 50 ms) ; les mesures Windows sont sans latence. Le redémarrage (b)
   après des changements faits service arrêté n'est pas mesuré (parcours complet du démarrage : 4,9 s avec 405 entrées
   à rouvrir en (c)).

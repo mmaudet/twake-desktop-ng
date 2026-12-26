@@ -4,7 +4,7 @@
 // GlobalShortcuts portal or a GNOME custom shortcut running `twake-desktop-ng --launcher` under Wayland), by
 // `--launcher` (first or second instance) and by the "Rechercher" button of the main window.
 // The window searches through the service (search.names, offline included) and asks this module to open things.
-import { BrowserWindow, globalShortcut, ipcMain, Notification, screen, shell } from 'electron';
+import { BrowserWindow, globalShortcut, ipcMain, screen } from 'electron';
 import type { WebContents } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -15,6 +15,8 @@ import type { LauncherRun, LauncherShortcut, UiConfig, UiAction, ViewName } from
 import { emptyHistory, gnomeBinding, isWayland, newDocumentFile, recordUse, shortcutCandidates, shortcutKeys, shortcutMethods } from '../shared/launcher';
 import type { SessionInfo, ShortcutMethod, UsageEntry, UsageHistory } from '../shared/launcher';
 import type { SearchHit } from '../service/contract';
+import { notify } from './notify';
+import type { Opener } from './system';
 import PORTAL_PY from './launcher-portal.py';
 
 export interface LauncherDeps {
@@ -28,6 +30,7 @@ export interface LauncherDeps {
   setConfig: (patch: Partial<UiConfig>) => void;
   /** Twake Drive folder of an account (default: the primary one). */
   mountPoint: (account?: string) => string;
+  opener: Opener;
   openFolder: (p: string) => Promise<unknown>;
   openOffice: (p: string) => void;
   openApp: (slug: string, url?: string, account?: string) => void;
@@ -88,7 +91,8 @@ export class Launcher {
       webPreferences: { preload: this.d.preload, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
     });
     w.setMenu(null);
-    if (process.platform === 'darwin') w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    // (skipTransformProcessType: the other windows and the icon in the Dock would leave for a moment)
+    if (process.platform === 'darwin') w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     this.loaded = false;
     w.webContents.once('did-finish-load', () => { this.loaded = true; });
     this.d.load(w);
@@ -176,12 +180,12 @@ export class Launcher {
           // Tests: recorded, not launched (no desktop application in the container), unless asked.
           if (this.d.test && process.env.TDESK_LAUNCHER_OPEN !== '1') return null;
           if (/\.(docx|xlsx|pptx)$/i.test(p)) { this.d.openOffice(p); return null; }
-          const err = await shell.openPath(p);
+          const err = await this.d.opener.openPath(p);
           return err || null;
         }
         case 'reveal': {
           this.hide('run');
-          if (!this.d.test) shell.showItemInFolder(local(r.path, r.localPath));
+          if (!this.d.test) this.d.opener.showItemInFolder(local(r.path, r.localPath));
           return null;
         }
         case 'drive-web': {
@@ -391,31 +395,22 @@ export class Launcher {
     const keys = shortcutKeys(accel, 'linux').join(' ');
     this.d.log('launcher-gnome-offered', { reason, accelerator: accel });
     this.offered = accel;
-    if (Notification.isSupported()) {
-      const n = new Notification({ title: 'Raccourci du lanceur', icon: this.d.icon,
-        body: `Cliquez ici pour que ${keys} ouvre le lanceur de Twake Desktop NG depuis n'importe quelle application (raccourci clavier de GNOME, modifiable dans Préférences › Lanceur).` });
-      n.on('click', () => void this.acceptGnomeOffer());
-      this.notification = n; // kept: a collected notification loses its click handler
-      n.show();
-    }
+    notify({ title: 'Raccourci du lanceur', icon: this.d.icon,
+      body: `Cliquez ici pour que ${keys} ouvre le lanceur de Twake Desktop NG depuis n'importe quelle application (raccourci clavier de GNOME, modifiable dans Préférences › Lanceur).`,
+    }, { click: () => void this.acceptGnomeOffer() });
     return 'offered';
   }
 
   private offered: string | null = null;
-  private notification?: Notification;
 
   /** Click on the offer: the GNOME custom shortcut is created, and the result told. */
   async acceptGnomeOffer(): Promise<LauncherShortcut | null> {
     if (!this.offered) return null;
     const st = await this.installGnome(this.offered);
     this.d.log('launcher-gnome-offer-accepted', { ok: st.ok, accelerator: st.accelerator });
-    if (Notification.isSupported()) {
-      const n = new Notification({ title: 'Raccourci du lanceur', icon: this.d.icon,
-        body: st.ok && st.keys ? `${shortcutKeys(st.keys, 'linux').join(' ')} ouvre maintenant le lanceur.` : `Raccourci non créé : ${st.error ?? 'erreur inconnue'} Voir Préférences › Lanceur.` });
-      n.on('click', () => this.d.openView('preferences', { tab: 'launcher' }));
-      this.notification = n;
-      n.show();
-    }
+    notify({ title: 'Raccourci du lanceur', icon: this.d.icon,
+      body: st.ok && st.keys ? `${shortcutKeys(st.keys, 'linux').join(' ')} ouvre maintenant le lanceur.` : `Raccourci non créé : ${st.error ?? 'erreur inconnue'} Voir Préférences › Lanceur.`,
+    }, { click: () => this.d.openView('preferences', { tab: 'launcher' }) });
     return st;
   }
 

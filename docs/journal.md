@@ -1624,6 +1624,56 @@ Branche `stream/index-plein-texte-windows`, empilée sur la PR #9 (coupure rése
 
 - Ben : la limite de 50 Mo par fichier (Linux et Windows) pourrait monter à 100 Mo. Mesuré dans le processus isolé (seccomp, Landlock, 1 Gio de mémoire) : PDF de 99 Mo (fusion de PDF du corpus) lu en 0,6 s avec 318 Mo de mémoire ; docx de 94 Mo (texte et grande image) en 70 ms, 112 Mo ; xlsx de 34 Mo en 0,3 s, 237 Mo. Limite passée à 100 Mo ; le reste ne change pas (1 Gio de mémoire, 10 s, 200 Mo décompressés au plus dans un zip, 2 Mo de texte gardés). Pire cas restant : un fichier qui dépasse 1 Gio pendant la lecture est arrêté et noté « en échec », sans effet sur le service.
 
+## 2026-12-24 — Chantier « macos » : faisabilité démontrée, conception proposée (ADR 037)
+
+Demande de Ben : lever le doute sur le portage macOS (issue 15). Branche `stream/macos` ; décisions dans `points/macos.md`.
+
+- **Faisabilité** : le prototype `prototypes/macos-file-provider` tourne dans le Finder (macOS 27.2.1, Apple Silicon), en lecture, en écriture, hors ligne et avec deux comptes, contre un faux serveur. Mesures et limites : son `NOTES.md`.
+- **Ce que l'essai change** : macOS met l'extension au repos 5 à 8 s après la dernière demande et termine son processus environ 20 s après. Le moteur ne peut donc pas y vivre (ADR 001) : un service permanent par compte fait la synchro, l'extension relaie le Finder.
+- **ADR 037** (proposé ; 035 jusqu'au 2026-12-26, numéro pris entre-temps par l'index plein texte) : service commun avec Linux sous forme de bibliothèque, superviseur démarré par macOS, socket local, corbeille du Mac reliée à la corbeille Twake, macOS 15 et suivants sur Apple Silicon. Quatre questions attendent Ben (Q1-Q4), dont les deux écarts à ses ADR 001 et 006.
+- **Vocabulaire** : `GLOSSARY.md` à la racine (service, superviseur, extension, corbeille Twake, corbeille du Mac…).
+
+## 2026-12-24 — Service commun : le moteur et l'API locale du service Linux deviennent une bibliothèque
+
+Préparation du service macOS (lot 10, ADR 037 proposé), sans copier de code. Branche `stream/service-commun`, question pour Ben dans `points/service-commun.md`.
+
+- **Fait** : `engine.rs`, `rpc.rs` et `search_rpc.rs` passent de `twake-sync` à la nouvelle bibliothèque `core/crates/twake-service`. Le moteur ne connaît plus le cache du noyau : il parle à une interface de deux fonctions (`Vfs`), que `KernelCache` fournit sous Linux. `item_state` est déplacé sans modification.
+- **Vérifié** : `bin/test rust-unit` (159), `rust-fmt`, `rust-clippy` et `lint`. Puis les suites de bout en bout, `main` et la branche côte à côte contre un cozy-stack local (Docker sur un Mac, pas le serveur de développement) : `read`, `write`, `tree`, `conflicts`, `cache`, `sharing`, `names`, `recovery`, `editlock`, `nm`, `drives`, `keyring`, `inval`, `bigfile`, `revoke` et les 56 scénarios de `edge` réussissent des deux côtés.
+- **Trois échecs passagers sur la branche, expliqués par les tests ou la machine** :
+  - `cache` lit `status` juste après le montage et attend « à jour » alors que le premier cycle peut encore tourner. Quatre échecs sur les cinq premiers passages de la branche, aucun sur `main`, puis trois passages sur trois réussis des deux côtés. Une sonde lancée sur les deux versions montre la même course (`main` 7 fois sur 15, branche 5 fois sur 15).
+  - `bigfile` veut trois valeurs différentes de progression ; ici les 256 Mo partaient en 2,4 s, soit deux relevés. Avec 1 Go (`SIZE_MB=1024`), 17 valeurs sur `main` et 14 sur la branche.
+  - `edge` : EDGE-MV-10 cherche « 412 » dans le journal et l'a trouvé dans un nom de fichier temporaire ; EDGE-TR-02 (1 000 fichiers effacés) a échoué quand les deux versions chargeaient le même serveur, qui répondait 503. Les deux réussissent une version à la fois.
+- **Pas vérifié** : les paquets, l'application (`bin/e2e app-real`) et la CI de GitHub, rien n'étant poussé.
+
+## 2026-12-25 — Chantier « macos » : service, superviseur et extension dans le Finder
+
+Le squelette de l'ADR 037, puis tout le dossier Twake Drive. Branches `stream/macos-squelette` et `stream/macos-trousseau` ; mode d'emploi et comportement de macOS dans `macos/README.md`.
+
+- **Fait** : `core/crates/twake-vfs-macos` (service d'un compte, méthodes `fp.*`), `macos/Extension` et `macos/Supervisor` (Swift), `macos/Dev` (application d'essai pilotée par un socket), suites `macos-rust`, `macos-swift`, `macos-build` et job CI `macos`. Jetons dans le Trousseau « session » (branche à part, elle attend la relecture de Ben).
+- **Bibliothèque commune** : le trait `Vfs` a grandi. Il dit aussi qui garde les contenus, comment libérer un fichier, sous quel nom un élément est montré, et traite les méthodes propres à un système. `twake-core` gagne `replica` (journal des changements, corbeille, numéros des noms confondus), sans effet sous Linux ni Windows.
+- **Neuf défauts du moteur trouvés au passage**, qui touchent aussi Linux : modification abandonnée ou faite pendant l'envoi de la précédente, enregistrement noté mais jamais mis en file avant un arrêt, suppression envoyée avant les contenus qu'elle emporte, disque plein pris pour une mauvaise réponse du serveur… Chacun a son test. Corrections isolées sur `main` dans `stream/corrections-moteur`.
+- **Durabilité** : `synchronous=FULL` sur macOS seulement, contenus reçus écrits jusqu'au disque avant de répondre. Ce qui a été répondu au Finder survit à un arrêt brutal du Mac. Coût mesuré : 1 892 à 2 141 créations par seconde avant, 1 595 à 1 966 après.
+- **Impasses** : le Trousseau « data protection » est fermé sans profil de provisionnement (-34018) ; renommer un élément dans la corbeille empêche « Remettre » ; attendre une réponse de `NSFileProviderManager` à l'intérieur d'une autre bloque jusqu'au délai de garde.
+
+## 2026-12-26 — Chantier « macos » : l'application
+
+L'application Electron sur le Mac, son paquet, et des essais avec le paquet installé comme le ferait un utilisateur. Branche `stream/macos-app`.
+
+- **Fait** : `MacAgent` et `MacServiceManager` (`app/src/main/service-macos.ts`), activation de l'extension dans l'assistant, barre des menus et Dock, textes propres au Mac, `bin/build macos` (`.dmg` et `.zip`, Apple Silicon).
+- **« Twake Drive.app » dans l'application** : seul moyen d'afficher « Twake Drive » dans le Finder, qui prend le nom de l'application contenant l'extension.
+- **Défauts que seul le paquet installé a montrés** :
+  - aucun dossier sur un Mac où l'application vient d'être installée : macOS ne trouve l'extension que d'une application déjà ouverte à sa place. Mes essais le cachaient en l'enregistrant eux-mêmes ; le superviseur ouvre maintenant « Twake Drive.app » à chaque démarrage ;
+  - « Ouvrir dans le Finder » gelait l'application, le temps que l'utilisateur réponde à une question de macOS. Première correction, lancer un programme de « Twake Drive.app » : plus de question, mais macOS redémarrait l'extension et coupait le téléchargement en cours. Le service ouvre maintenant lui-même les fichiers (`fp.show`, 0,1 s) ; vérifié pendant un téléchargement de 700 Mo ;
+  - cette correction ne marchait que sur ce Mac. Sur un compte connecté à l'instant, avec le paquet sans l'application d'essai, macOS posait encore sa question : le droit d'entrer s'obtient en se servant de l'adresse que macOS donne pour le dossier, et seule l'application d'essai le faisait. Le superviseur le fait maintenant, et l'application d'essai ne le fait plus ;
+  - ouvrir un fichier d'un dossier que personne n'a encore ouvert répondait « does not exist » : règle de macOS pour les programmes lancés par un LaunchAgent, levée par `MaterializeDatalessFiles` ;
+  - la place occupée restait à 0 dans l'application, l'événement `status` n'étant envoyé que lorsque l'état changeait. Avec 100 000 fichiers épinglés, le compte coûtait 65 ms quatre fois par seconde, sous Linux aussi. Même cause pour « Dernière synchronisation il y a… » et le nombre d'éléments suivis, figés tant que l'état ne changeait pas : corrigé pour Linux et le Mac, pas pour `twake-vfs-windows`, qui a sa propre liste ;
+  - reconnecter un compte retiré échouait jusqu'au redémarrage de l'application, sur tous les systèmes depuis le multi-compte ;
+  - la première notification d'une application neuve n'est pas affichée : macOS pose à ce moment-là sa question d'autorisation. L'explication de la corbeille vidée passait donc pour donnée. La question est maintenant posée à la fin de l'assistant.
+- **Défauts trouvés par la relecture du code**, corrigés avec un test chacun : le superviseur continuait après le retrait du dernier compte ; « Démarrage… » s'affichait jusqu'à cinq minutes pour un service arrêté ; une ouverture qui échouait ne disait rien ; la corbeille vidée pendant que l'application était fermée n'était pas expliquée.
+- **Trouvé en écrivant un test manquant** : le lanceur est sourd depuis le multi-compte (PR 18), sur tous les systèmes. `broadcastState` n'envoie l'état qu'aux fenêtres de `windowViews`, où le lanceur n'est pas : il gardait l'état du chargement de sa page. Corrigé (`viewOf`), vérifié sous Linux par la suite `multi` et sur le Mac en retirant puis en reconnectant le dernier compte sans relancer l'application.
+- **Vérifié** : application 217 tests, Rust sur le Mac 209 (dont 48 pour le service), Swift 49 ; Linux (conteneur) `fmt`, `clippy`, 236 tests et les suites `sharing`, `drives`, `conflicts`, `write`, `tree`, `recovery`, `names`, `editlock`, `cache`, `read`, `edge`. « Remettre » par les vrais menus du Finder, 17 vérifications sur 17. Le dossier réel, 100 sur 100. Le paquet sans l'application d'essai, installé depuis son `.dmg` : compte connecté et dossier prêt en 4 secondes, ouverture depuis l'application en 0,1 s. Les commandes du job CI `macos`, jouées dans une copie neuve du dépôt.
+- **Pas vérifié** : macOS 15 et 26, un paquet notarisé, un serveur de production, la CI de GitHub (rien n'est poussé), les paquets Linux et Windows (leur configuration `electron-builder` est identique octet pour octet).
+
 ## 2026-12-24 — Robustesse : BUG-EDGE-11 (droits des dossiers de données)
 
 Chantier « robustesse » (`points/robustesse.md`) : manque ⚠ « droits des dossiers de données » du catalogue. Nouveau domaine `SE` (sécurité) et scénario EDGE-SE-01 (service lancé avec l'umask 022 sur des dossiers neufs). Il a montré dossiers en 755 et fichiers en 644 : base, contenus en attente et cache lisibles par les autres comptes du poste. Correction dans `twake-sync` (`main.rs`, `private_dirs` : umask 077, dossiers existants fermés en 700). PR de sécurité : attend la revue de Ben (décision A). Vérifié : EDGE-SE-01 sur l'instance `robust`, échoue sans la correction. Pas vérifié : Windows (droits déjà testés par `tests/windows/deploy.sh`).
@@ -1677,3 +1727,18 @@ En reprenant BUG-FUZZ-5 : son cas réduit ne reproduit plus rien (4 rejeux, aucu
 - **Tests** : `planner.rs::rm_r_of_a_folder_keeps_a_file_the_server_added_meanwhile` et EDGE-DL-11, qui échouent sans la correction ; DL, MV et TY 26/26 ; Rust 177 tests, clippy et fmt verts.
 - **Reste ouvert** : un fichier ajouté entre la lecture du flux et l'envoi de la suppression (fenêtre de quelques dixièmes de seconde) part encore à la corbeille. Fermer cette fenêtre demanderait de lister le dossier sur le serveur avant de le supprimer ; à faire si le fuzz la retrouve.
 - **EDGE-MV-11** (échec intermittent vu dans la suite complète) : 10 passages sur 10 réussis quand il tourne seul, l'échec ne se reproduit pas hors de la suite. Il reste suivi par les exécutions de nuit.
+
+## 2026-12-26 — Index plein texte : isolement de l'extraction sous macOS
+
+- **Pourquoi maintenant** : l'ADR 032 laissait macOS sans extraction des PDF et des documents Office, faute d'isolement. Le portage macOS (issue #15) en a besoin pour la recherche dans le contenu.
+- **Choix** (ADR 032, partie macOS) : le processus fils s'applique le bac à sable du système (`sandbox_init`), tout refusé, avant de lire. Mesuré avant d'écrire : le profil tout fait `kSBXProfilePureComputation` tue le processus sous macOS 27, un profil d'une ligne marche ; il laissait lire les informations des autres processus (chemin, arguments), refusées en plus ; `RLIMIT_AS` et `RLIMIT_DATA` sont refusés par macOS, la mémoire est donc surveillée par le service.
+- **Code** : `sandbox/macos.rs` (nouveau) ; `sandbox/unix.rs` reprend l'attente du fils écrite pour Linux, commune aux deux ; Linux et Windows sans changement de comportement.
+- **Vérifié** : la sonde sur un Mac M4 Pro sous macOS 27.2 (4 essais), avec ses témoins.
+- **Reste** : brancher l'index dans le service macOS (avec le portage).
+
+## 2026-12-27 — Portage macOS : la recherche dans le contenu
+
+- **Fait** : le service du Mac alimente l'index plein texte et répond à `search.query`, `search.status` et `search.reindex`. Il lit les contenus dans le dossier Twake Drive, là où macOS les garde, et ne fait jamais rien télécharger (`core/README.md`, § « Index plein texte », point macOS).
+- **Changé dans l'indexeur commun** : `Contents::locate`, demandé juste avant l'extraction, dit où lire le contenu, ou qu'il n'est plus là. Un lot peut durer plusieurs minutes et un fichier être libéré entre-temps : il est alors sauté, sans être noté en échec, sous Windows aussi.
+- **L'ADR 037 disait « au passage, pendant le téléchargement ou l'envoi »** : corrigée. Lire dans le dossier évite une copie, et retrouve aussi ce qui avait été téléchargé avant l'index.
+- **Vérifié** dans le vrai dossier du Finder (application signée, macOS 27.2.1, serveur local) : un PDF ouvert est retrouvé par un mot de son texte 11 s après sa lecture, un texte en 10 s ; un fichier jamais ouvert n'est pas téléchargé ; un fichier libéré reste retrouvé et n'est pas téléchargé de nouveau ; une nouvelle version remplace l'ancienne en 41 s (l'indexeur laisse une minute entre deux indexations du même fichier) ; un fichier écrit sur le Mac est retrouvé en 11 s.

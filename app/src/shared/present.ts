@@ -1,6 +1,7 @@
 // Presentation helpers shared by the main process (tray menu, notifications) and the renderers.
 // They only turn what the service reports into French texts: no sync logic here.
 import type { ActivityEntry, Conflict, DriveRefused, PendingOp, SyncStatus } from '../service/contract';
+import type { DiskInfo } from './ipc';
 
 const nbsp = ' ';
 
@@ -13,6 +14,22 @@ export function formatBytes(n: number | undefined | null): string {
   if (u === 0) return `${Math.round(v)}${nbsp}${v < 2 ? 'octet' : 'octets'}`;
   const s = v < 100 ? (Math.round(v * 10) / 10).toString().replace('.', ',') : Math.round(v).toString();
   return `${s}${nbsp}${units[u]}`;
+}
+
+/** What the contents take on this computer: those kept for good (« Préchargé »), those kept as long as there is room. */
+export function spaceKept(status: SyncStatus | null | undefined): { pinned: number; auto: number } {
+  const pinned = status?.pinned_bytes ?? 0;
+  return { pinned, auto: Math.max(0, (status?.cache_bytes ?? 0) - pinned) };
+}
+
+/** Left free on the disk: `min_free_bytes` of the service by default. */
+const ROOM_LEFT = 1e9;
+
+/** What is still to download for the folders kept offline fills the disk, or does not fit. null: it fits, or the disk is unknown. */
+export function roomWarning(toDownload: number, disk: DiskInfo | null): string | null {
+  if (!disk?.total || toDownload <= 0 || toDownload + ROOM_LEFT <= disk.free) return null;
+  return `${toDownload > disk.free ? 'Place insuffisante sur ce disque' : 'Ce disque serait presque plein'} : ${formatBytes(toDownload)} à télécharger, `
+    + `${formatBytes(disk.free)} libres. Gardez-en moins hors ligne, ou libérez de la place.`;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -44,12 +61,18 @@ export function formatDuration(s: number): string {
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString('fr-FR')} ${n > 1 ? many : one}`;
 
+/** Twake answers, but does not give this shared drive (rights changed, sharing gone): no server is down. */
+const accessRefused = (httpStatus: unknown) => httpStatus === 403 || httpStatus === 404;
+
 export type ViewKind = 'ok' | 'sync' | 'offline' | 'conflict' | 'error' | 'warning' | 'paused' | 'stopped' | 'starting';
-export interface Banner { tone: 'info' | 'warn' | 'err'; text: string; action?: { id: 'resume' | 'conflicts' | 'free-space' | 'restart-service' | 'reconnect' | 'refused'; label: string } }
+export interface Banner { tone: 'info' | 'warn' | 'err'; text: string; action?: { id: 'resume' | 'conflicts' | 'free-space' | 'restart-service' | 'reconnect' | 'refused' | 'enable-extension'; label: string } }
 export interface StatusView { kind: ViewKind; title: string; sub: string; banner?: Banner }
+
+const STARTING: StatusView = { kind: 'starting', title: 'Démarrage…', sub: 'Lecture de l\'état de votre Drive' };
 
 /** Header of the panel / Activity window / first tray menu line. */
 export function statusView(status: SyncStatus | null, connected: boolean, conflicts: Conflict[] = [], now = Date.now() / 1000): StatusView {
+  if (!connected && status?.state === 'starting') return STARTING;
   if (!connected || !status) {
     return {
       kind: 'stopped', title: 'Service arrêté', sub: 'Le service de synchronisation ne répond pas',
@@ -94,6 +117,18 @@ export function statusView(status: SyncStatus | null, connected: boolean, confli
         : { tone: 'err', text: status.error || 'Le service a rencontré une erreur. Il réessaiera automatiquement.' },
     };
   }
+  // macOS shows the folder once the user has allowed the extension of the Finder (ADR 037).
+  if (status.folder && !status.folder.enabled) {
+    return status.folder.error && !status.folder.path
+      ? {
+        kind: 'error', title: 'Twake Drive absent du Finder', sub: status.folder.error,
+        banner: { tone: 'err', text: 'macOS n\'a pas pu ajouter le dossier Twake Drive au Finder.', action: { id: 'restart-service', label: 'Réessayer' } },
+      }
+      : {
+        kind: 'warning', title: 'Twake Drive à activer', sub: 'macOS attend votre accord',
+        banner: { tone: 'warn', text: 'Vos fichiers apparaîtront dans le Finder dès que l\'extension Twake Drive sera activée dans les Réglages Système.', action: { id: 'enable-extension', label: 'Ouvrir les Réglages Système' } },
+      };
+  }
   if (status.conflicts > 0) {
     const one = conflicts.length === 1 ? conflicts[0] : undefined;
     return {
@@ -115,7 +150,7 @@ export function statusView(status: SyncStatus | null, connected: boolean, confli
       sub: t ? `${t.uploads === 0 ? 'Téléchargement' : t.downloads ? 'Transfert' : 'Envoi'} de ${formatBytes(t.total_bytes)}${t.eta_s ? ` · environ ${formatDuration(t.eta_s)}` : ''}` : 'Recherche des modifications',
     };
   }
-  if (status.state === 'starting') return { kind: 'starting', title: 'Démarrage…', sub: 'Lecture de l\'état de votre Drive' };
+  if (status.state === 'starting') return STARTING;
   if (status.failed_ops) {
     // Changes refused for good by the server: kept on this device, never silent.
     return {
@@ -136,11 +171,17 @@ export function statusView(status: SyncStatus | null, connected: boolean, confli
   if (status.state === 'warning') {
     // A shared drive cannot be read while everything else is synchronized (H4): orange, not red (P49).
     const down = status.drives_unavailable ?? [];
-    const names = down.map(d => `« ${d.name} »`).join(', ');
+    const refused = down.filter(d => accessRefused(d.status)), silent = down.filter(d => !accessRefused(d.status));
+    const names = (l: typeof down) => l.map(d => `« ${d.name} »`).join(', ');
+    const what = [
+      ...(silent.length || !refused.length ? [`${names(silent) || 'Un drive partagé'} ${silent.length > 1 ? 'ne répondent pas' : 'ne répond pas'}`] : []),
+      ...(refused.length ? [`Twake refuse l'accès à ${names(refused)}`] : []),
+    ].join(', ');
+    const how = refused.length && !silent.length ? 'inaccessible' : 'injoignable';
     return {
-      kind: 'warning', title: down.length > 1 ? 'Drives partagés injoignables' : 'Drive partagé injoignable',
+      kind: 'warning', title: down.length > 1 ? `Drives partagés ${how}s` : `Drive partagé ${how}`,
       sub: 'Le reste est à jour',
-      banner: { tone: 'warn', text: `${names || 'Un drive partagé'} ne répond pas pour le moment ; nouvel essai automatique. Le reste de votre Drive est synchronisé.` },
+      banner: { tone: 'warn', text: `${what} pour le moment ; nouvel essai automatique. Le reste de votre Drive est synchronisé.` },
     };
   }
   return {
@@ -209,7 +250,7 @@ export function describeActivity(e: ActivityEntry, now = Date.now() / 1000): Row
     case 'evicted': return r(`Espace libéré${e.data.files ? ` · ${plural(e.data.files, 'fichier', 'fichiers')}` : ''}${e.data.bytes ? ` (${formatBytes(e.data.bytes as number)})` : ''}`, 'unpin', name || 'Espace libéré');
     case 'resync': return r('Vérification de tous les fichiers demandée', 'sync', 'Vérification');
     // Shared drives (H4, P35, P51) and sharings.
-    case 'drive_unavailable': return r('Drive partagé injoignable · nouvel essai automatique', 'error', driveName(e));
+    case 'drive_unavailable': return r(`${accessRefused(e.data.status) ? 'Accès refusé par Twake' : 'Drive partagé injoignable'} · nouvel essai automatique`, 'error', driveName(e));
     case 'drive_available': return r('Drive partagé de nouveau joignable', 'online', driveName(e));
     case 'write_refused': return r('Modifications refusées (lecture seule ?) · conservées ici, nouvel essai toutes les 10 min', 'error', driveName(e));
     case 'drive_read_only': return r(`Passé en lecture seule${e.data.held ? ` · ${plural(Number(e.data.held), 'modification conservée', 'modifications conservées')} ici` : ''}`, 'info', driveName(e));
@@ -219,6 +260,13 @@ export function describeActivity(e: ActivityEntry, now = Date.now() / 1000): Row
     case 'refused_cancelled': return r(`Modifications refusées abandonnées${e.data.recovered ? ' · vos versions sont dans « Récupérés »' : ''}`, 'info', driveName(e));
     case 'share_removed': return r(`Partage retiré${e.data.recovered ? ` · ${plural(Number(e.data.recovered), 'fichier mis', 'fichiers mis')} dans « Récupérés »` : ''}`, 'info', String(e.data.name ?? ''));
     case 'drive_changes_dropped': return r(droppedText(e), 'info', driveName(e));
+    // macOS (ADR 037).
+    case 'trash_emptied': return r(TRASH_NOTICE.title, 'info', 'Corbeille du Mac vidée');
+    // A content that could not go where it was meant to: kept where it was (`in_place`: a stop of the service had left it
+    // out of the queue), beside, or in « Récupérés ».
+    case 'recovered': return r(e.data.in_place ? 'Modification retrouvée · sera envoyée'
+      : path?.startsWith('/Récupérés/') ? 'Votre version est conservée dans « Récupérés »'
+      : 'Supprimé ailleurs pendant sa modification ici · votre version est conservée', 'info');
     default: return r(e.kind, 'info', name || e.kind);
   }
 }
@@ -285,6 +333,13 @@ export function driveMoveNotice(e: ActivityEntry): { title: string; body: string
     body: 'Les membres de ce drive partagé y ont désormais accès. Son historique des versions n\'a pas suivi.',
   };
 }
+
+/** Desktop notification the first time the Mac's trash is emptied: the Finder has just announced a deletion for good, and
+ *  nothing is erased at Twake (ADR 003, ADR 037). */
+export const TRASH_NOTICE = {
+  title: 'Vos fichiers restent dans la corbeille de Twake Drive',
+  body: 'Vider la corbeille du Mac ne les supprime pas de votre espace Twake : vous pouvez encore les y restaurer.',
+};
 
 /** A change refused for good by the server (`ops.list {all}`, state `failed`), for the « Modifications refusées »
  *  list of the main window (P26): what the change was, and why it was refused, in French. */

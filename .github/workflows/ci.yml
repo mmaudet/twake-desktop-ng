@@ -21,8 +21,8 @@ jobs:
         run: tail -n 200 "$RUNNER_TEMP"/test/*.log
 
   rust:
-    # Rust core (twake-core, twake-sync) on Linux, in the documented build container (tdesk-rust:22.04, infra/rust):
-    # rustfmt, clippy -D warnings, unit tests. Same commands as `bin/test rust-fmt rust-clippy rust-unit`.
+    # Rust crates (core/) on Linux, in the documented build container (tdesk-rust:22.04, infra/rust): rustfmt, clippy
+    # -D warnings, unit tests. Same commands as `bin/test rust-fmt rust-clippy rust-unit`.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +31,39 @@ jobs:
       - name: Logs
         if: always()
         run: tail -n 100 "$RUNNER_TEMP"/test/*.log
+
+  macos:
+    # macOS side (ADR 037): sync service, File Provider extension, supervisor, then the whole application. Built and tested
+    # without a certificate (ADR 012): what macOS itself does with the extension is only tried on a Mac that has one
+    # (macos/README.md). The package is not kept: macOS would not start its extension.
+    # Does not block a pull request while the port is under way.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Service, Swift tests, build
+        run: TDESK_TEST_OUT="$RUNNER_TEMP/test" bin/test macos-rust macos-swift macos-build
+      - name: Logs
+        if: always()
+        run: tail -n 100 "$RUNNER_TEMP"/test/*.log
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - name: Electron binary (darwin-arm64)
+        working-directory: app
+        run: node node_modules/electron/install.js
+      - name: Unit tests of the app
+        run: pnpm --filter twake-desktop-ng-app test
+      - name: Package (dmg, zip), signed without a certificate
+        run: SIGN_ID=- TEAM=UNSIGNED bin/build macos --out "$RUNNER_TEMP/packages"
 
   e2e-temoin:
     # Harness self-test: graphical Linux container (Xvfb, FUSE, tray, network cut) driving the
@@ -76,8 +109,8 @@ jobs:
 
   e2e-app:
     # Electron UI end-to-end in the graphical container, against the mock service: tray menu over
-    # D-Bus, Activity window, anchored panel, preferences, conflict dialog. The OAuth wizard suite
-    # needs the password of the test instance "ui" and only runs on the server (bin/e2e app).
+    # D-Bus, Activity window, anchored panel, preferences, conflict dialog, size of the sign-in step. The OAuth
+    # wizard suite needs the password of the test instance "ui" and only runs on the server (bin/e2e app).
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -90,7 +123,7 @@ jobs:
       - name: Build the tdesk-e2e image
         run: bin/e2e build
       - name: Run the UI end-to-end tests (mock service)
-        run: ONLY=tray,panel,prefs,conflicts,multi bin/e2e app "$RUNNER_TEMP/e2e-app"
+        run: ONLY=signin,tray,panel,prefs,conflicts,multi bin/e2e app "$RUNNER_TEMP/e2e-app"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

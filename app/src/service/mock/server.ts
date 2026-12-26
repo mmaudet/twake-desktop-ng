@@ -11,6 +11,7 @@ import type { ActivityEntry, CachedFile, Conflict, DriveRefused, PendingOp, Serv
 import { SCENARIOS, TREE, buildScenario } from './scenarios';
 import type { FolderSeed, ScenarioName } from './scenarios';
 import { fold, relevance } from '../../shared/launcher';
+import { spaceKept } from '../../shared/present';
 import type { SearchHit } from '../contract';
 
 class Fail extends Error { constructor(readonly code: number, msg: string) { super(msg); } }
@@ -219,11 +220,13 @@ export class MockService {
           const t = setTimeout(() => {
             n.downloading = undefined;
             this.addActivity('pinned_downloaded', { path: n.path, files: 12 });
+            this.status = { ...this.status, pinned_bytes: pinnedSize(this.root) };
             this.pushStatus();
           }, 1500);
           this.timers.push(t);
         }
-        this.status = { ...this.status, pinned_roots: countPinnedRoots(this.root) };
+        const total = pinnedSize(this.root);
+        this.status = { ...this.status, pinned_roots: countPinnedRoots(this.root), pinned_total_bytes: total, pinned_bytes: Math.min(this.status.pinned_bytes ?? 0, total) };
         this.pushStatus();
         return { id: n.id, path: n.path, pinned: pin };
       }
@@ -249,12 +252,10 @@ export class MockService {
           (this.settings as unknown as Record<string, unknown>)[k] = v;
         }
         if (typeof p.cache_limit_bytes === 'number') {
-          const limit = p.cache_limit_bytes;
-          if (this.status.cache_bytes > limit) {
-            evicted_bytes = this.status.cache_bytes - limit;
-            evicted_files = Math.ceil(evicted_bytes / (10 * MB));
-          }
-          this.status = { ...this.status, cache_limit_bytes: limit, cache_bytes: Math.min(this.status.cache_bytes, limit) };
+          // What is pinned does not count in the limit.
+          evicted_bytes = Math.max(0, spaceKept(this.status).auto - p.cache_limit_bytes);
+          evicted_files = Math.ceil(evicted_bytes / (10 * MB));
+          this.status = { ...this.status, cache_limit_bytes: p.cache_limit_bytes, cache_bytes: this.status.cache_bytes - evicted_bytes };
           this.pushStatus();
         }
         return { ...this.settings, evicted_files, evicted_bytes };
@@ -264,6 +265,8 @@ export class MockService {
         if (!n) throw new Fail(RPC_ERRORS.NOT_FOUND, 'no such item');
         return n.children.filter(c => c.type === 'directory').map(c => toTreeNode(c));
       }
+      // (all modified at the same time; no favorite, nothing referenced)
+      case 'files.query': return p.view === 'recent' ? this.searchNames({ q: '', type: 'file', limit: p.limit ?? 20 }).items : [];
       case 'search.names': return this.searchNames(p);
       case 'search.query': return this.searchQuery(p);
       case 'search.status': return { available: true, documents: Object.keys(MOCK_TEXTS).length, queued: 0, current: null,
@@ -282,7 +285,8 @@ export class MockService {
         const victims = this.cache.filter(c => !c.pinned && (p.all || c.path === p.path));
         this.cache = this.cache.filter(c => !victims.includes(c));
         const bytes = victims.reduce((s, c) => s + c.size, 0);
-        this.status = { ...this.status, cache_bytes: p.all ? 0 : Math.max(0, this.status.cache_bytes - bytes) };
+        const { pinned, auto } = spaceKept(this.status);
+        this.status = { ...this.status, cache_bytes: pinned + (p.all ? 0 : Math.max(0, auto - bytes)) };
         this.pushStatus();
         return { evicted_files: victims.length, evicted_bytes: bytes };
       }
@@ -421,6 +425,7 @@ function pinPath(root: Node, p: string, pinned: boolean) {
 
 const anyPinned = (n: Node): boolean => n.children.some(c => c.pinned || anyPinned(c));
 const countPinnedRoots = (n: Node): number => n.children.reduce((s, c) => s + (c.pinned ? 1 : countPinnedRoots(c)), 0);
+const pinnedSize = (n: Node): number => n.children.reduce((s, c) => s + (c.pinned ? c.size : pinnedSize(c)), 0);
 
 function toTreeNode(n: Node): TreeNode {
   return {
