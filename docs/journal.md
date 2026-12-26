@@ -1677,3 +1677,11 @@ En reprenant BUG-FUZZ-5 : son cas réduit ne reproduit plus rien (4 rejeux, aucu
 - **Tests** : `planner.rs::rm_r_of_a_folder_keeps_a_file_the_server_added_meanwhile` et EDGE-DL-11, qui échouent sans la correction ; DL, MV et TY 26/26 ; Rust 177 tests, clippy et fmt verts.
 - **Reste ouvert** : un fichier ajouté entre la lecture du flux et l'envoi de la suppression (fenêtre de quelques dixièmes de seconde) part encore à la corbeille. Fermer cette fenêtre demanderait de lister le dossier sur le serveur avant de le supprimer ; à faire si le fuzz la retrouve.
 - **EDGE-MV-11** (échec intermittent vu dans la suite complète) : 10 passages sur 10 réussis quand il tourne seul, l'échec ne se reproduit pas hors de la suite. Il reste suivi par les exécutions de nuit.
+
+## 2026-12-26 — Index plein texte : isolement de l'extraction sous macOS
+
+- **Pourquoi maintenant** : l'ADR 032 laissait macOS sans extraction des PDF et des documents Office, faute d'isolement. Le portage macOS (issue #15) en a besoin pour la recherche dans le contenu.
+- **Choix** (ADR 032, partie macOS) : le processus fils s'applique le bac à sable du système (`sandbox_init`), tout refusé, avant de lire. Mesuré avant d'écrire : le profil tout fait `kSBXProfilePureComputation` tue le processus sous macOS 27, un profil d'une ligne marche ; il laissait lire les informations des autres processus (chemin, arguments), refusées en plus ; `RLIMIT_AS` et `RLIMIT_DATA` sont refusés par macOS, la mémoire est donc surveillée par le service.
+- **Code** : `sandbox/macos.rs` (nouveau) ; `sandbox/unix.rs` reprend l'attente du fils écrite pour Linux, commune aux deux ; Linux et Windows sans changement de comportement.
+- **Vérifié** : la sonde sur un Mac M4 Pro sous macOS 27.2 (4 essais), avec ses témoins.
+- **Reste** : brancher l'index dans le service macOS (avec le portage).

@@ -161,7 +161,7 @@ pub fn spawn(cfg: Config) -> Result<Handle> {
     std::thread::Builder::new()
         .name("indexer".into())
         .spawn(move || {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             crate::sandbox::set_io_idle();
             let mut w = Worker {
                 cfg,
