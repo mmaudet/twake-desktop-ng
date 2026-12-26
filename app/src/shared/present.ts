@@ -1,6 +1,7 @@
 // Presentation helpers shared by the main process (tray menu, notifications) and the renderers.
 // They only turn what the service reports into French texts: no sync logic here.
 import type { ActivityEntry, Conflict, DriveRefused, PendingOp, SyncStatus } from '../service/contract';
+import type { DiskInfo } from './ipc';
 
 const nbsp = ' ';
 
@@ -13,6 +14,16 @@ export function formatBytes(n: number | undefined | null): string {
   if (u === 0) return `${Math.round(v)}${nbsp}${v < 2 ? 'octet' : 'octets'}`;
   const s = v < 100 ? (Math.round(v * 10) / 10).toString().replace('.', ',') : Math.round(v).toString();
   return `${s}${nbsp}${units[u]}`;
+}
+
+/** Left free on the disk: `min_free_bytes` of the service by default. */
+const ROOM_LEFT = 1e9;
+
+/** What is still to download for the folders kept offline fills the disk, or does not fit. null: it fits, or the disk is unknown. */
+export function roomWarning(toDownload: number, disk: DiskInfo | null): string | null {
+  if (!disk?.total || toDownload <= 0 || toDownload + ROOM_LEFT <= disk.free) return null;
+  return `${toDownload > disk.free ? 'Place insuffisante sur ce disque' : 'Ce disque serait presque plein'} : ${formatBytes(toDownload)} à télécharger, `
+    + `${formatBytes(disk.free)} libres. Gardez-en moins hors ligne, ou libérez de la place.`;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

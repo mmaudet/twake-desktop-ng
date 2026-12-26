@@ -460,6 +460,11 @@ async function testPreferences() {
     await shot(app, 'preferences', '05-preferences-hors-ligne.png');
     await p.getByTestId('pin-/Photos').check();
     await p.locator('[data-path="/Photos"]').getByText(/Téléchargement/).waitFor({ timeout: 3000 });
+    const kept = (await p.getByTestId('pinned').textContent()).replace(/\s+/g, ' ');
+    check('Préchargement en cours : ce qui est reçu sur le total', /^Préchargé : 4 Go sur 42,9 Go/.test(kept), kept);
+    const { free } = await p.evaluate(() => window.twake.diskInfo());
+    check('Avertissement seulement si Photos (38,9 Go) ne tient pas sur ce disque',
+      await p.getByTestId('room-warning').isVisible() === free < 38.9 * 1024 ** 3 + 1e9, `${Math.round(free / 1024 ** 3)} Go libres`);
     let calls = (await hook(app, 'mock', ['mock.state'])).calls;
     check('Épingler « Photos » → pin {path: "/Photos"}', calls.some(c => c.method === 'pin' && c.params.path === '/Photos'));
     await shot(app, 'preferences', '05-preferences-hors-ligne-epinglage.png');
