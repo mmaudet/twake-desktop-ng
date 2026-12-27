@@ -1,6 +1,6 @@
-//! Sync engine of the mount: one thread pulls the changes feeds (personal drive and shared
+//! Sync engine: one thread pulls the changes feeds (personal drive and shared
 //! drives), runs the planner, executes the offline queue (file ops 4 at a time), downloads
-//! pinned contents and enforces the cache limit. Woken by FUSE (local change), the realtime
+//! pinned contents and enforces the cache limit. Woken by the VFS (local change), the realtime
 //! WebSocket, the network watcher, the JSON-RPC API, or its timer.
 //!
 //! Office editor integration (ADR 016): **edit locks** (`edit.begin` / `edit.end`, a lease
@@ -8,6 +8,7 @@
 //! file open in the local editor; **keep fresh** marks (`cache.keep_fresh`) make the engine
 //! download at once the new versions of recently edited documents (Document Server saves).
 
+use crate::vfs::Vfs;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +24,7 @@ use twake_core::{drive_feed, drive_of, ops, sync};
 /// Why the engine thread wakes up.
 #[derive(Debug, Clone, Copy)]
 pub enum Wake {
-    /// A local change was queued (FUSE).
+    /// A local change was queued (VFS).
     Local,
     Realtime(twake_core::realtime::Signal),
     Net(NetEvent),
@@ -31,7 +32,7 @@ pub enum Wake {
     Api,
 }
 
-/// State shared by the FUSE threads, the engine and the JSON-RPC server.
+/// State shared by the virtual file system, the engine and the JSON-RPC server.
 pub struct Shared {
     pub net: NetState,
     /// Inodes being sent right now (xattr "syncing").
@@ -44,12 +45,12 @@ pub struct Shared {
     pub cache: Arc<ContentCache>,
     pub client: Option<Arc<Client>>,
     /// Figures for the UI merged into the status: `last_sync_at`, `offline_since`, `quota`,
-    /// `items`, `pinned_bytes` (JSON object, updated by the engine).
+    /// `items` (JSON object, updated by the engine).
     pub figures: Mutex<serde_json::Value>,
     /// Incremented at each pause/resume: a timed pause only resumes its own pause.
     pub pause_gen: std::sync::atomic::AtomicU64,
-    /// Kernel cache invalidation (FUSE notifications).
-    pub kernel: crate::kcache::KernelCache,
+    /// Told what changed in the store after each engine cycle.
+    pub vfs: Arc<dyn Vfs>,
     /// Background prefetch held because the connection is metered.
     pub prefetch_suspended: AtomicBool,
     /// Edit locks of the office editor (server id -> lease).
@@ -70,6 +71,7 @@ impl Shared {
         pending_dir: PathBuf,
         cache: Arc<ContentCache>,
         client: Option<Arc<Client>>,
+        vfs: Arc<dyn Vfs>,
     ) -> Self {
         Self {
             net: NetState::default(),
@@ -82,7 +84,7 @@ impl Shared {
             client,
             figures: Mutex::new(serde_json::json!({})),
             pause_gen: Default::default(),
-            kernel: Default::default(),
+            vfs,
             prefetch_suspended: AtomicBool::new(false),
             edit_locks: EditLocks::default(),
             mountpoint: Mutex::new(None),
@@ -249,8 +251,10 @@ impl Engine {
         let settings = twake_core::settings::Settings::load(store)?;
         settings.apply_limits();
         let who = self.who(store);
+        let cached = !self.shared.vfs.keeps_contents();
         let ctx = ops::Ctx {
-            cache: Some(&self.shared.cache),
+            cache: cached.then_some(&*self.shared.cache),
+            remove_sent: !cached,
             parallel: self.parallel,
             inflight: Some(self.shared.inflight.clone()),
             who: who.clone(),
@@ -267,45 +271,41 @@ impl Engine {
             // Owners (instances) with a drive that could not be read: the deletions reported
             // by their other drives wait (the item may have moved into the unreadable one).
             let mut blocked: HashSet<String> = HashSet::new();
-            for feed in store.feeds_to_pull()? {
-                let sid = drive_of(&feed).map(str::to_owned);
-                match sync::pull_feed(self.client(), store, &feed, sync::PAGE_SIZE) {
+            st.pulled += sync::pull(self.client(), store, sync::PAGE_SIZE)?.changes;
+            // A drive inside a folder shared with us is known before its own feed would be
+            // read (P50).
+            refresh_links(store)?;
+            let mut drives = sync::Drives::to_pull(store)?;
+            while let Some((drive, pulled)) =
+                drives.pull_next(self.client(), store, sync::PAGE_SIZE)
+            {
+                match pulled {
                     Ok(p) => {
                         st.pulled += p.changes;
-                        if let Some(sid) = &sid {
-                            self.drive_up(store, sid);
-                        } else {
-                            // A drive inside a folder shared with us is known before its own
-                            // feed would be read (P50).
-                            refresh_links(store)?;
-                        }
+                        self.drive_up(store, &drive);
                     }
                     // A drive we lost access to (revoked, deleted): check the sharings now
                     // (the drive is retired, local changes recovered). Still listed: refused
                     // (rights changed, a revocation not propagated yet), named in the status.
-                    Err(e)
-                        if sid.is_some()
-                            && matches!(
-                                e,
-                                twake_core::Error::NotFound(_)
-                                    | twake_core::Error::Http { status: 403, .. }
-                            ) =>
-                    {
-                        tracing::warn!(feed, "shared drive refused ({e}): checking the sharings");
+                    Err(
+                        e @ (twake_core::Error::NotFound(_)
+                        | twake_core::Error::Http { status: 403, .. }),
+                    ) => {
+                        tracing::warn!(drive, "shared drive refused ({e}): checking the sharings");
                         discover_shares(self.client(), store)?;
-                        if let Some(share) = share_of(store, sid.as_deref().unwrap_or(""))? {
+                        if let Some(share) = share_of(store, &drive)? {
                             blocked.insert(Store::owner_key(&share));
                             self.drive_down(store, &share, &e, &mut st);
                         }
                     }
                     // The owner's server (or the relay to it) in trouble: this drive waits,
                     // the personal drive and the other drives go on (H4, P34).
-                    Err(e) if sid.is_some() && e.is_unavailable() => {
+                    Err(e) if e.is_unavailable() => {
                         tracing::warn!(
-                            feed,
+                            drive,
                             "shared drive unavailable ({e}): the other feeds go on"
                         );
-                        if let Some(share) = share_of(store, sid.as_deref().unwrap_or(""))? {
+                        if let Some(share) = share_of(store, &drive)? {
                             blocked.insert(Store::owner_key(&share));
                             self.drive_down(store, &share, &e, &mut st);
                         }
@@ -335,6 +335,8 @@ impl Engine {
             if !self.push {
                 break;
             }
+            // Sending our own changes may take long: what changed on the server shows before.
+            self.shared.vfs.changed(store, &store.take_gone());
             let r = ops::run_pending(self.client(), store, &ctx)?;
             st.pushed += r.done;
             if r.refused > 0 && !shares_checked {
@@ -379,10 +381,12 @@ impl Engine {
                 serde_json::json!({"reason": "metered"}),
             )?;
         }
-        if !metered {
+        if cached && !metered {
             st.fetched = self.hydrate(store)?;
         }
-        self.shared.cache.evict_policy(store, &settings)?;
+        if cached {
+            self.shared.cache.evict_policy(store, &settings)?;
+        }
         Ok(st)
     }
 
@@ -637,7 +641,7 @@ impl Engine {
                     || last_shares.elapsed() > Duration::from_secs(60);
                 let result = self.cycle(&mut store, refresh);
                 let gone = store.take_gone();
-                self.shared.kernel.invalidate(&store, &gone);
+                self.shared.vfs.changed(&store, &gone);
                 match result {
                     Ok(st) => {
                         if refresh {
@@ -654,15 +658,12 @@ impl Engine {
                         self.shared
                             .set_figure("last_sync_at", serde_json::json!(twake_core_now()));
                         if st.pulled + st.pushed + st.fetched > 0 || first {
-                            // Tree size and pinned bytes: full scans, only when something changed.
+                            // Tree size: a full scan, only when something changed.
                             if let Ok(t) = store.tree_stats() {
                                 self.shared.set_figure(
                                     "items",
                                     serde_json::json!(t.visible_files + t.visible_dirs),
                                 );
-                            }
-                            if let Ok(b) = store.pinned_bytes() {
-                                self.shared.set_figure("pinned_bytes", serde_json::json!(b));
                             }
                         }
                         let pending = store.pending_ops().unwrap_or(0);
