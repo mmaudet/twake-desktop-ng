@@ -29,8 +29,10 @@ import type { OAuthClient } from './oauth';
 import { diskInfo, filesToOpen, hasTrayHost, launchRaised, netCheck, OFFICE_EXT, setLaunchAtLogin, systemChecks } from './system';
 import { OfficeManager, registerOfficeSchemes } from '../office';
 import { AppWindows } from '../apps/windows';
+import { VISIO } from '../visio/site';
 import { startUpdater } from './updater';
 import { Launcher } from './launcher';
+import { visioOf } from './visio';
 
 // ---------------------------------------------------------------- options
 const argv = process.argv.slice(1);
@@ -528,6 +530,8 @@ async function uiAction(a: UiAction, sender?: Electron.WebContents): Promise<unk
     case 'open-home': return void openHome(r ?? primary());
     // Twake applications in their own windows (lot 8, src/apps).
     case 'open-app': return r || primary() ? void openApp((r ?? primary())!, a.slug) : undefined;
+    case 'join-meeting': return /^https?:\/\//.test(a.url) ? r?.visio?.join(a.url) : undefined;
+    case 'visio-signin': return r?.visio?.signInFromViews();
     case 'open-launcher': return void launcher?.show(a.source ?? 'main');
     case 'reauthorize': return void openView('wizard', { mode: 'reauth', account: (r ?? primary())?.id ?? '' });
     case 'close': return BrowserWindow.fromWebContents(sender!)?.close();
@@ -659,6 +663,7 @@ async function removeAccount(r: AccountRuntime, when: 'now' | 'sent') {
   const sec = await r.secrets.load().catch(e => { log('secrets-error', { account: r.id, error: String(e) }); return null; });
   await r.secrets.clear().catch(e => log('secrets-error', { account: r.id, error: String(e) }));
   removing.add(r.id);
+  const visioLeft = r.visio?.forget(); // what this computer keeps of it at once, then its token on the server
   await r.stop();
   runtimes.delete(r.id);
   if (!runtimes.size) lastAppWindows = r.appWindows;
@@ -695,6 +700,7 @@ async function removeAccount(r: AccountRuntime, when: 'now' | 'sent') {
     try { await revokeClient(acc.url, sec.client_id, sec.registration_access_token); log('oauth-revoked', { url: acc.url }); }
     catch (e) { log('oauth-revoke-failed', { error: String(e) }); }
   }
+  await visioLeft;
   const webSession = await r.appWindows?.signOut().catch(e => { log('apps-signout-error', { error: String(e) }); return 'error'; });
   r.forgetApps();
   if (local && !acc.legacy) fs.rmSync(r.paths.appsDir, { recursive: true, force: true });
@@ -722,7 +728,12 @@ function setAsideOrphanedSlot(a: AccountConfig) {
 // ---------------------------------------------------------------- application windows (lot 8, one set per account)
 function attachAppWindows(r: AccountRuntime) {
   if (r.appWindows) return;
+  r.visio = visioOf(r, {
+    config: () => config.get(), open: url => openApp(r, VISIO, url), openUrl: u => void openUrl(u), named: text => withLabel(text, r), changed: broadcastState,
+    log: (event, data) => log(event, { component: 'visio', account: r.id, ...data }), test: TEST,
+  });
   r.appWindows = new AppWindows({
+    visio: r.visio,
     accountUrl: () => (runtimes.has(r.id) || removing.has(r.id) ? r.config.url : null), userData: r.paths.appsDir, distMain: __dirname,
     partition: r.paths.partition, appIdSuffix: r.config.legacy ? undefined : r.id,
     rpc: (method, params) => r.client.call(method, params as never), serviceConnected: () => r.client.connected, apiFetch: (p, i) => r.deviceFetch(p, i),
@@ -953,6 +964,7 @@ function registerIpc() {
     const { mountPoint: _m, offlineMode: _o, autoLoginOffered: _x, ...global } = patch;
     const c = config.set(global);
     if ('launchAtLogin' in patch) applyLaunchAtLogin(c.launchAtLogin);
+    if ('visioMicShortcut' in patch) for (const x of accountList()) x.visio?.micKeys.apply();
     broadcastState();
     return configFor(acc);
   });
@@ -1211,6 +1223,7 @@ app.whenReady().then(async () => {
       // (a getter: the primary account may come later, from the wizard)
       get apps() { return (primary()?.appWindows ?? lastAppWindows)?.testHooks(); },
       appsOf: (account: string) => runtimes.get(account)?.appWindows?.testHooks(),
+      get visio() { return primary()?.visio; },
       openApp: (slug: string, url?: string, account?: string) => { const r = byId(account); if (r) openApp(r, slug, url); return !!r; },
       // « Accueil » (P37) and « Déconnecter cet appareil » (P47: how the web session was ended).
       openHome: (account?: string) => { openHome(byId(account)); return true; },

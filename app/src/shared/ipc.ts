@@ -41,6 +41,16 @@ export interface AccountView {
   connected: boolean;
   conflicts: number;
   autoLogin?: AutoLoginState;
+  /** Absent: the space does not have Visio. */
+  visio?: VisioView;
+}
+
+/** Visio of an account (ADR 039). */
+export interface VisioView {
+  /** `unsupported`: its site signs in by itself, in its window; its calendar cannot be read. */
+  signin: 'unknown' | 'signed-out' | 'signed-in' | 'unsupported';
+  /** The next meetings of the calendar, soonest first; null: not known. */
+  meetings: { id: string; title: string; hours: string; started: boolean; url: string }[] | null;
 }
 
 export interface UiConfig {
@@ -66,6 +76,10 @@ export interface UiConfig {
   /** Launcher shortcut (Electron accelerator); '' = default of the OS (src/shared/launcher.ts). */
   launcherShortcut: string;
   launcherEnabled: boolean;
+  /** Visio (ADR 039): minutes between a reminder and its meeting, null: no reminder; keys of the microphone during a
+   *  meeting ('': those of the OS, null: none). */
+  visioReminder: number | null;
+  visioMicShortcut: string | null;
   /** The re-authorization for the automatic sign-in of the applications was offered once (ADR 025). */
   autoLoginOffered?: boolean;
   /** GNOME under Wayland: creating the GNOME custom shortcut of the launcher was offered once (notification, P42). */
@@ -118,6 +132,8 @@ export type UiAction = (
   | { type: 'open-path'; path: string } | { type: 'open-url'; url: string } | { type: 'logout' } | { type: 'quit' }
   | { type: 'open-main' } | { type: 'open-home' } | { type: 'open-app'; slug: string }
   | { type: 'open-launcher'; source?: 'main' | 'panel' } | { type: 'reauthorize' }
+  // Visio (ADR 039): a meeting of the calendar, and the sign-in that the calendar needs.
+  | { type: 'join-meeting'; url: string } | { type: 'visio-signin' }
   // Several accounts (ADR 034): the window's account ('all': merged views), the wizard in "add" mode, removal (Q5,
   // Q16: `when: 'sent'` waits for the pending changes), label / colour, order (the first one is the primary account).
   | { type: 'select-account'; id: string } | { type: 'add-account' }

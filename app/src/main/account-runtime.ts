@@ -13,6 +13,8 @@ import type { ActivityEntry, Conflict, ServiceEvent, SyncStatus } from '../servi
 import { MockService, serveMock } from '../service/mock/server';
 import type { ScenarioName } from '../service/mock/scenarios';
 import type { AccountConfig, AccountView, TwakeApp } from '../shared/ipc';
+import type { Visio } from '../visio';
+import { meetSite, VISIO } from '../visio/site';
 import { AccountStore, binaryRunner } from './account';
 import type { Runner, StoredAccount } from './account';
 import { accountPaths } from './accounts';
@@ -53,15 +55,15 @@ export const APP_NAMES_FR: Record<string, string> = { home: 'Accueil', settings:
 
 /** What the space's flags say about the applications of its web home (same rules as cozy-home and cozy-bar):
  *  `hidden`, the slugs it hides (an earlier version next to the new one, technical applications: `apps.hidden`,
- *  `apps.hidden-in-home`); `sort`, the slugs it puts first, in this order (`apps.sort`), empty when it sets none.
- *  Null when the flags cannot be read. */
-async function appFlags(getFlags: () => Promise<Response>): Promise<{ hidden: Set<string>; sort: string[] } | null> {
+ *  `apps.hidden-in-home`); `sort`, the slugs it puts first, in this order (`apps.sort`), empty when it sets none;
+ *  `meet`, the site that Visio shows. Null when the flags cannot be read. */
+async function appFlags(getFlags: () => Promise<Response>): Promise<{ hidden: Set<string>; sort: string[]; meet: string | null } | null> {
   try {
     const r = await getFlags();
     if (!r.ok) return null;
     const flags = (await r.json() as { data?: { attributes?: Record<string, unknown> } }).data?.attributes ?? {};
     const slugs = (f: unknown) => (Array.isArray(f) ? f.map(s => String(s).toLowerCase()) : []);
-    return { hidden: new Set([...slugs(flags['apps.hidden']), ...slugs(flags['apps.hidden-in-home'])]), sort: slugs(flags['apps.sort']) };
+    return { hidden: new Set([...slugs(flags['apps.hidden']), ...slugs(flags['apps.hidden-in-home'])]), sort: slugs(flags['apps.sort']), meet: meetSite(flags) };
   } catch { return null; }
 }
 
@@ -84,10 +86,12 @@ export class AccountRuntime {
   private mockServer?: { close: () => Promise<void> };
   private readonly mockSocket: string;
   private installedMountPoint?: string;
-  appsCache?: { at: number; url: string; list: TwakeApp[]; sort?: string[] };
+  appsCache?: { at: number; url: string; list: TwakeApp[]; sort?: string[]; meet?: string | null };
   readonly appsListFile: string;
   /** The account's Twake application windows (own session partition, ADR 034). */
   appWindows?: AppWindows;
+  /** Its meetings (ADR 039). */
+  visio?: Visio;
   /** In-memory copy of the stored token for the office editor, which reads the account synchronously. */
   officeToken: { instance: string; accessToken: string } | null = null;
 
@@ -131,7 +135,7 @@ export class AccountRuntime {
 
   view(primary: boolean): AccountView {
     const c = this.cfg;
-    return { id: c.id, url: c.url, label: c.label, color: c.color, mountPoint: c.mountPoint, primary, status: this.hub.status, connected: this.hub.connected, conflicts: this.hub.conflicts.length, autoLogin: this.autoLogin.state() };
+    return { id: c.id, url: c.url, label: c.label, color: c.color, mountPoint: c.mountPoint, primary, status: this.hub.status, connected: this.hub.connected, conflicts: this.hub.conflicts.length, autoLogin: this.autoLogin.state(), visio: this.visio?.view() };
   }
 
   private async probe() {
@@ -148,12 +152,14 @@ export class AccountRuntime {
       this.d.log('mock-service', { account: this.id, socket: this.mockSocket, scenario });
     }
     this.client.start();
+    this.visio?.start();
     void this.autoLogin.refresh();
     await this.refreshOfficeToken();
   }
 
   async stop() {
     this.client.stop();
+    this.visio?.stop();
     await this.mockServer?.close().catch(() => {});
     this.mock?.dispose();
   }
@@ -258,6 +264,12 @@ export class AccountRuntime {
     return this.appsCache?.list.find(a => a.slug === slug)?.name ?? APP_NAMES_FR[slug] ?? slug.charAt(0).toUpperCase() + slug.slice(1);
   }
 
+  /** Origin of the Meet site that the Visio application of the space shows, as of the last list; null without it. */
+  meetSite(): string | null {
+    const c = this.appsCache;
+    return (c?.url === this.cfg.url && c.list.some(a => a.slug === VISIO) && c.meet) || null;
+  }
+
   /** Installed web apps of the space (GET /apps/), icons inlined as data URLs; all but "onboarding", apps being
    *  installed and those the space hides from its web home, in the order it gives its web home (`sortApps`). Kept on
    *  disk for the launcher and the window titles while offline. */
@@ -280,7 +292,7 @@ export class AccountRuntime {
       // Flags that cannot be read: what they hid, and the order they set, the last time.
       const flags = await appFlags(() => get('/settings/flags', token));
       const hiddenNow = flags?.hidden;
-      const sort = flags?.sort ?? before?.sort ?? [];
+      const sort = flags?.sort ?? before?.sort ?? [], meet = flags ? flags.meet : before?.meet;
       const list = await Promise.all(items.map(async x => {
         const a = x.attributes;
         const name = APP_NAMES_FR[a.slug] ?? a.name.replace(/^(Cozy|Twake)\s+/i, '');
@@ -297,8 +309,8 @@ export class AccountRuntime {
         return { slug: a.slug, name, url: this.appUrl(a.slug), icon };
       }));
       const sorted = sortApps(list, sort);
-      this.appsCache = { at: Date.now(), url, list: sorted, sort };
-      try { fs.mkdirSync(path.dirname(this.appsListFile), { recursive: true, mode: 0o700 }); fs.writeFileSync(this.appsListFile, JSON.stringify({ url, list: sorted, sort }), { mode: 0o600 }); } catch { /* read-only disk */ }
+      this.appsCache = { at: Date.now(), url, list: sorted, sort, meet };
+      try { fs.mkdirSync(path.dirname(this.appsListFile), { recursive: true, mode: 0o700 }); fs.writeFileSync(this.appsListFile, JSON.stringify({ url, list: sorted, sort, meet }), { mode: 0o600 }); } catch { /* read-only disk */ }
       const apps = shown(sorted);
       this.d.log('apps-listed', { account: this.id, count: apps.length, hidden: list.length - apps.length });
       return { apps };
