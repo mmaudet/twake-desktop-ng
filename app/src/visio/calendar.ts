@@ -67,7 +67,7 @@ function duration(value: string): number {
 }
 
 const plain = (text: string) => text.replace(/\\([\\;,nN])/g, (_, c: string) => (c === 'n' || c === 'N' ? '\n' : c));
-const links = (text: string): string[] => text.match(/https?:\/\/[^\s"'<>\\]+/g) ?? [];
+const links = (text: string): string[] => (text.match(/https?:\/\/[^\s"'<>\\]+/g) ?? []).filter(l => URL.canParse(l));
 /** The way into a meeting of the usual services, among the other links of an invitation (help, documents…). The last one:
  *  Google Meet and every site of La Suite Meet. */
 const MEETING = /^https:\/\/(?:teams\.microsoft\.com\/(?:l\/meetup-join|meet)\/|[^/]*zoom\.us\/j\/|[^/]+\/[a-z]{3}-[a-z]{4}-[a-z]{3}(?:[?#]|$))/;

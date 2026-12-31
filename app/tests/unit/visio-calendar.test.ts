@@ -74,6 +74,10 @@ describe('an event of the calendar', () => {
   it('without a link, or cancelled, it is not a meeting to join', () => {
     expect([at('LOCATION:Salle 3'), at('DESCRIPTION:javascript:alert(1)'), at(`LOCATION:${MEET}`, 'STATUS:CANCELLED')]).toEqual([undefined, undefined, undefined]);
   });
+  it('a link that leads nowhere is not one: an invitation may hold anything', () => {
+    expect([at('LOCATION:https://['), at('CONFERENCE;VALUE=URI:https://meet.example.org:port/')]).toEqual([undefined, undefined]);
+    expect(at('LOCATION:https://[', `DESCRIPTION:${MEET}`).url).toBe(MEET);
+  });
   it('one meeting per date of a series', () => {
     const date = (d: string) => event(`DTSTART:${d}`, `RECURRENCE-ID:${d}`, `LOCATION:${MEET}`);
     expect([...readMeetings(date('20260803T080000Z')), ...readMeetings(date('20260804T080000Z'))].map(m => m.id)).toEqual(['u:20260803T080000Z', 'u:20260804T080000Z']);
