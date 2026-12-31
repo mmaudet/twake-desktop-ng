@@ -51,3 +51,25 @@ _À éviter_ : corbeille, sans préciser laquelle
 **Corbeille du Mac** :
 La corbeille du système. Elle montre la corbeille Twake de chaque compte et les fichiers de drives partagés supprimés depuis ce Mac.
 _À éviter_ : corbeille locale
+
+## Réunions
+
+**Visio** :
+L'application de réunion d'un espace Twake. Elle montre le site Meet de l'organisation dans une fenêtre.
+_À éviter_ : visioconférence, Meet (c'est le site)
+
+**Site Meet** :
+Le site de réunions d'une organisation. Il connaît l'utilisateur par la page de connexion de l'organisation, pas par l'espace.
+_À éviter_ : serveur Visio, instance
+
+**Réunion** :
+Ce à quoi on entre par un lien : une salle du site Meet, ou celle d'un autre service quand elle vient de l'agenda.
+_À éviter_ : visio, appel, événement
+
+**Connexion à Visio** :
+Ce qui fait entrer l'utilisateur à son nom sur le site Meet et permet de lire son agenda. Le compte, lui, n'ouvre que l'espace.
+_À éviter_ : compte Visio, session
+
+**Rappel** :
+La notification qui annonce une réunion de l'agenda, quelques minutes avant.
+_À éviter_ : alerte, alarme

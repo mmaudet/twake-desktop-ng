@@ -10,6 +10,7 @@ _Chaque chantier a son propre fichier de décisions dans `docs/points/` (procéd
 - `points/contrib-mmaudet.md` — contributions de Michel-Marie Maudet (portage macOS, PR #33 à #36, #42, #43, #52) : relecture, CI, fusion, réponses à ses questions ; ouvert le 2026-12-30 ; Q1-Q13 appliquées ; #33, #34, #36, #42, #43 fusionnées, #35 (clic) et #52 (relecture) attendent Ben.
 - `points/robustesse.md` — robustesse de la synchro : manques du catalogue des tests, tests aléatoires dirigés par un modèle, exécutions courte et nocturne ; ouvert le 2026-12-24.
 - `points/macos.md` — version macOS (lot 10, `guides/portage-macos.md`) ; ouvert le 2026-12-24 ; conception acceptée le 2026-12-30 (ADR 037), première version essayée sur un Mac, pas encore fusionnée ; Q1-Q6 répondues le 2026-12-30.
+- `points/visio.md` — Visio : connexion au site Meet, partage d'écran, micro au clavier, prochaines réunions et rappels (`specs/visio.md`, ADR 039 proposé) ; ouvert le 2026-12-31 ; écrit et essayé, pas encore proposé ; 8 questions ouvertes (Q1-Q8).
 - `points/zone-blanche-editeur-oo.md` — bande blanche vide sous la barre de titre de l'éditeur Office (bandeau masqué qui gardait sa hauteur) ; ouvert le 2026-12-30.
 
 ## Historique
