@@ -11,7 +11,7 @@ import { TOGGLE_MIC } from './mic';
 import type { Mic, MicKeys } from './mic';
 import { Signin } from './signin';
 import type { Passage, SigninDeps, Vault } from './signin';
-import { meetingOf, meetingUrl } from './site';
+import { meetingOf, meetingUrl, serverOf } from './site';
 
 /** How often the space is asked which site it shows; sooner when it did not answer. */
 const FOLLOW_MS = 60 * 60_000, RETRY_MS = 60_000;
@@ -195,7 +195,7 @@ export class Visio {
     const code = meetingOf(this.site(), m.url);
     if (code && code === this.meeting()) return; // already there
     this.d.log('visio-reminder');
-    this.d.remind(reminderText(m, this.now()), () => this.join(m.url));
+    this.d.remind(reminderText(m, this.now(), serverOf(this.site(), m.url)), () => this.join(m.url));
   }
 
   /** A link was clicked: true when it is a meeting of the site, which opens in the window. */
@@ -259,7 +259,7 @@ export class Visio {
     if (!this.site()) return undefined;
     return {
       signin: this.signin.state(), mic: this.d.micKeys.view(),
-      meetings: this.agenda.list()?.map(m => ({ id: m.id, title: m.title, start: m.start, hours: whenShown(m, this.now()), url: m.url })) ?? null,
+      meetings: this.agenda.list()?.map(m => ({ id: m.id, title: m.title, start: m.start, hours: whenShown(m, this.now()), url: m.url, server: serverOf(this.site(), m.url) })) ?? null,
     };
   }
 }

@@ -107,11 +107,13 @@ export async function testVisio(t) {
     const logged = () => fs.readFileSync(path.join(app.userData, 'logs', 'app.jsonl'), 'utf8');
     check('Un seul rappel : celui de la réunion qui commence dans quatre minutes', !!await until(() => logged().includes('"visio-reminder"')) && logged().split('"visio-reminder"').length === 2);
     const entries = (await hook(app, 'trayMenu')).filter(i => i.action === 'join-meeting').map(i => i.label);
-    check('Le menu de l\'icône les montre, avec leurs heures', entries.length === 2 && /^(Demain, )?\d\d:\d\d – \d\d:\d\d · Point produit$/.test(entries[0]), JSON.stringify(entries));
+    check('Le menu de l\'icône les montre, avec leurs heures, et le serveur de celle d\'un autre service', entries.length === 2 && /^(Demain, )?\d\d:\d\d – \d\d:\d\d · Point produit$/.test(entries[0])
+      && / · Appel client \(zoom\.example\.org\)$/.test(entries[1]), JSON.stringify(entries));
     const ours = async (view, args) => { await hook(app, 'openView', [view, args]); return until(() => find(u => u.includes(`view=${view}`))); };
     const panel = await ours('panel');
     const rows = await until(async () => { const x = await panel.locator('[data-testid=meetings] .nm').allTextContents(); return x.length ? x : null; });
-    check('Le panneau aussi', JSON.stringify(rows) === '["Point produit","Appel client"]', JSON.stringify(rows));
+    const where = await panel.locator('[data-testid=meetings] .meta').allTextContents();
+    check('Le panneau aussi', JSON.stringify(rows) === '["Point produit","Appel client"]' && !where[0].includes('example.org') && where[1].endsWith(' · zoom.example.org'), JSON.stringify([rows, where]));
     await t.shot(app, 'panel', '16-visio-panneau.png');
     await panel.locator('[data-testid=meetings] button').first().evaluate(b => b.click());
     check('« Rejoindre » : l\'autre réunion remplace la première', !!await inMeeting(OTHER_MEETING), frame()?.url());

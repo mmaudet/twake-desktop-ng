@@ -322,7 +322,10 @@ priorité).
   (`visio.test.ts`, `e2e-app`), un seul raccourci du micro pour deux comptes en réunion (`visio-mic.test.ts`), écran réservé au site Meet, sur Mac aussi
   (`visio-media.test.ts`), agenda tel que le serveur l'envoie, séries, fuseaux, réunions annulées ou refusées
   (`visio-calendar.test.ts`), rappels au réveil et réunion déplacée (`visio-agenda.test.ts`), jeton réservé aux pages du
-  site (`visio.test.ts`, `e2e-app`), aucun jeton lisible dans les données ni les journaux (`e2e-app`).
+  site (`visio.test.ts`, `e2e-app`), aucun jeton lisible dans les données ni les journaux (`e2e-app`), lien illisible
+  dans une invitation (`visio-calendar.test.ts`), serveur d'une réunion d'ailleurs dit avant qu'on y entre
+  (`visio-site.test.ts`, `visio-views.test.ts`, `visio.test.ts`), écran jamais partagé sans choix sous Linux
+  (`visio-picker.test.ts`).
 - Manques : ⚠ rien n'est joué sous Windows ; ⚠ partage d'écran par le choix de macOS, et son de l'ordinateur (Mac et Windows) : à essayer à la main ;
   Linux sous Wayland ; raccourci pressé dans une autre application (Playwright n'envoie pas de touche au système) ;
   changement du site Meet (le micro se trouve par le raccourci que son bouton annonce) : à détecter sur le vrai site.

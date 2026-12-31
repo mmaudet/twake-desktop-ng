@@ -144,6 +144,7 @@ describe('what a reminder says', () => {
   it('its title and its hours', () => {
     const { title, body } = reminderText(meeting('Comité', 5), NOON);
     expect([title, nb(body)]).toEqual(['Comité', 'Dans 5 min · 12:05 – 12:35']);
+    expect(nb(reminderText(meeting('Comité', 5), NOON, 'zoom.us').body)).toBe('Dans 5 min · 12:05 – 12:35 · zoom.us');
     expect(hours(meeting('x', 0, { wholeDay: true }))).toBe('Toute la journée');
   });
 });

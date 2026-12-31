@@ -17,7 +17,7 @@ export function Meetings({ state, offerSignin }: { state: UiState; offerSignin: 
       {meetings.map(m => (
         <div className="act" key={`${m.account} ${m.id}`}>
           <span className="fi"><Icon icon={Videos} size={18} /></span>
-          <div className="txt"><div className="nm" title={m.title}>{m.title}</div><div className="meta">{m.label ? `${m.label} · ` : ''}{m.hours}</div></div>
+          <div className="txt"><div className="nm" title={m.title}>{m.title}</div><div className="meta">{[m.label, m.hours, m.server].filter(Boolean).join(' · ')}</div></div>
           <Button size="small" variant="secondary" label="Rejoindre" onClick={() => void twake().action({ type: 'join-meeting', url: m.url, account: m.account })} />
         </div>
       ))}

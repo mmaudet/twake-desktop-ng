@@ -38,6 +38,11 @@ describe('the menu of the icon', () => {
     const menu = buildLinuxMenu(input(nextMeetings([account('perso', []), account('pro', [meeting('a', 1, 'Comité')])]), { accounts: [of('perso'), of('pro')] }));
     expect(labels(menu)).toContain('14:00 – 14:30 · Comité (PRO)');
   });
+  it('says where a meeting of another service leads: anybody can send an invitation', () => {
+    const away = { ...meeting('a', 1, 'Comité'), server: 'zoom.us' };
+    expect(labels(buildLinuxMenu(input(nextMeetings([account('perso', [away])]))))).toContain('14:00 – 14:30 · Comité (zoom.us)');
+    expect(labels(buildLinuxMenu(input(nextMeetings([account('perso', [away]), account('pro', [])]))))).toContain('14:00 – 14:30 · Comité (PERSO, zoom.us)');
+  });
   it.each([['Linux', buildLinuxMenu], ['Windows and macOS', buildPanelContextMenu]])('says nothing of meetings when there is none (%s)', (_, build) => {
     for (const none of [undefined, []]) expect(labels(build(input(none)))).toEqual(labels(build(input(undefined))));
     expect(labels(build(input([])))).not.toContain('Prochaines réunions');

@@ -92,12 +92,12 @@ export class Agenda {
   }
 }
 
-/** The text of a reminder. */
-export function reminderText(m: Meeting, now: number): { title: string; body: string } {
+/** The text of a reminder. `server`: where the meeting is, when it is not on the site of the organisation. */
+export function reminderText(m: Meeting, now: number, server?: string): { title: string; body: string } {
   const minutes = Math.round((m.start - now) / 60_000);
   const length = formatDuration(Math.abs(minutes) * 60);
   const when = minutes > 0 ? `Dans ${length}` : minutes === 0 ? 'Maintenant' : `Commencée il y a ${length}`;
-  return { title: m.title, body: `${when} · ${hours(m)}` };
+  return { title: m.title, body: [when, hours(m), ...(server ? [server] : [])].join(' · ') };
 }
 
 /** « 14:00 – 15:00 ». */

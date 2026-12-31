@@ -21,7 +21,7 @@ _Version 0.1 — 2026-12-31 — Statut : **à valider par Ben** (questions : `do
 9. Je vois mes trois prochaines réunions, y compris celles en cours, dans le panneau et la fenêtre principale, avec « Rejoindre », et dans le menu de l'icône, où je clique sur la réunion. La prochaine est aussi dans l'info-bulle de l'icône.
 10. Une notification m'avertit cinq minutes avant une réunion, toutes fenêtres fermées, sauf si j'y suis déjà. Je choisis ce délai, ou aucun rappel. Un clic me fait entrer.
 11. Une réunion annulée, ou que j'ai refusée, n'est ni montrée ni annoncée. Une réunion déplacée est annoncée à sa nouvelle heure.
-12. Une réunion d'un autre service (Zoom, Teams…) est annoncée aussi, et s'ouvre dans le navigateur.
+12. Une réunion d'un autre service (Zoom, Teams…) est annoncée aussi, avec le nom du serveur où elle mène, et s'ouvre dans le navigateur.
 13. Avec plusieurs comptes, les réunions de tous se suivent, avec le libellé de chacun.
 14. Si je retire le compte de cet ordinateur, plus rien n'y permet d'entrer dans mes réunions.
 

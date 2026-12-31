@@ -115,7 +115,10 @@ const short = (title: string) => (title.length > 40 ? `${title.slice(0, 39).trim
 /** The next meetings, right after the state. */
 const meetingItems = ({ meetings = [] }: TrayInput): TrayItem[] => (!meetings.length ? [] : [SEP,
   { label: 'Prochaines réunions', enabled: false },
-  ...meetings.map(m => ({ label: `${m.hours} · ${short(m.title)}${m.label ? ` (${m.label})` : ''}`, action: 'join-meeting' as const, url: m.url, account: m.account }))]);
+  ...meetings.map(m => {
+    const more = [m.label, m.server].filter(Boolean).join(', ');
+    return { label: `${m.hours} · ${short(m.title)}${more && ` (${more})`}`, action: 'join-meeting' as const, url: m.url, account: m.account };
+  })]);
 
 export function stateLine(view: StatusView): string {
   return (view.kind === 'ok' ? '✓ ' : '') + view.title;

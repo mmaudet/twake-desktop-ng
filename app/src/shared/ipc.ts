@@ -51,8 +51,9 @@ export interface VisioView {
   signin: 'unknown' | 'signed-out' | 'signed-in' | 'unsupported';
   /** The keys that turn the microphone off and on during a meeting; `error`: why there are none, when the user wants some. */
   mic: { keys: string | null; error?: string };
-  /** The next meetings of the calendar, soonest first; null: not known. */
-  meetings: { id: string; title: string; start: number; hours: string; url: string }[] | null;
+  /** The next meetings of the calendar, soonest first; null: not known. `server`: where one is, when it is not on the
+   *  site of the organisation. */
+  meetings: { id: string; title: string; start: number; hours: string; url: string; server?: string }[] | null;
 }
 
 export interface UiConfig {

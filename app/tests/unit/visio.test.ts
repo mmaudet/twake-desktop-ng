@@ -209,10 +209,13 @@ describe('meetings', () => {
     c.reminders[0].join();
     await vi.waitFor(() => expect(c.opened).toEqual(['https://alice-visio.example.org/#/bridge/abc-defg-hij']));
   });
-  it('of another service open in the browser', async () => {
+  it('of another service open in the browser, and say where they lead before', async () => {
     const c = computer();
+    c.calendar = [event(3, 'https://teams.microsoft.com/l/meetup-join/1'), event(20, `${SITE}/abc-defg-hij`, 'Point')];
     await c.started();
-    c.v.join('https://teams.microsoft.com/l/meetup-join/1');
+    expect(c.v.view()!.meetings!.map(m => [m.title, m.server])).toEqual([['Comité', 'teams.microsoft.com'], ['Point', undefined]]);
+    expect(c.reminders.map(r => r.text.body)).toEqual([expect.stringMatching(/ · teams\.microsoft\.com$/)]);
+    c.reminders[0].join();
     expect([c.opened, c.browser]).toEqual([[], ['https://teams.microsoft.com/l/meetup-join/1']]);
   });
   it('are not looked for next to a site that is alone at the root of its domain', async () => {

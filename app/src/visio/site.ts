@@ -32,5 +32,12 @@ export function meetingOf(site: string | null, url: string): string | null {
   } catch { return null; }
 }
 
+/** The server that a link leads to, for the user to know before they follow it: anybody can send an invitation. Undefined
+ *  for the site itself. Of a long name, the end: it says whose it is. */
+export function serverOf(site: string | null, url: string): string | undefined {
+  const { origin, host } = new URL(url);
+  return origin === site ? undefined : host.length > 40 ? `…${host.slice(-39)}` : host;
+}
+
 /** The address of a meeting in the Visio application, which gives to its frame what follows `#/bridge`. */
 export const meetingUrl = (s: SpaceHosts, code: string) => `${appUrl(s, VISIO)}#/bridge/${code}`;
