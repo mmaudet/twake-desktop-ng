@@ -11,6 +11,7 @@ import { describeActivity, describeOp, quotaLine, statusView, formatBytes } from
 import { AccountBadge, AccountChips, BannerBox, Empty, PauseGlyph, PlayGlyph, RowItem, StatusHeader, Wordmark } from '../components';
 import { FileIcon } from '../fileIcon';
 import { AppsLauncher } from '../AppsLauncher';
+import { Meetings } from '../Meetings';
 import { RefusedChanges } from '../RefusedChanges';
 import { LABELS } from '../../shared/trayMenu';
 import { shortcutKeys } from '../../shared/launcher';
@@ -107,6 +108,7 @@ export function Panel({ state, mode }: { state: UiState; mode: 'panel' | 'activi
           <AppsLauncher connectedTo={state.config.account?.url} />
         </>
       )}
+      {mode !== 'activity' && <Meetings state={state} offerSignin={mode === 'main'} />}
       <div className="p-tabs" role="tablist">
         <button className={tab === 'activity' ? 'on' : ''} onClick={() => setTab('activity')}>Activité récente</button>
         <button className={tab === 'pending' ? 'on' : ''} onClick={() => setTab('pending')}>En attente <b data-testid="pending-count">{status?.pending_ops ?? 0}</b></button>

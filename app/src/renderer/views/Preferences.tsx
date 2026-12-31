@@ -1,8 +1,8 @@
-// Preferences window: Hors ligne, Cache et espace disque, Réseau, Comptes, Lanceur, Recherche, Avancé
-// (maquette/preferences.html). Several accounts (ADR 034): the per-account tabs show the window's account, chosen at
+// Preferences window: Hors ligne, Cache et espace disque, Réseau, Comptes, Lanceur, Recherche, Visio (when an account has
+// it), Avancé (maquette/preferences.html). Several accounts (ADR 034): the per-account tabs show the window's account, chosen at
 // the top of the navigation.
 import React, { useEffect, useState } from 'react';
-import { Icon, Offline, Database, Online, Account as AccountIcon, BugReport, Magnifier, TextInfo } from '@linagora/twake-icons';
+import { Icon, Offline, Database, Online, Account as AccountIcon, BugReport, Magnifier, TextInfo, Videos } from '@linagora/twake-icons';
 import Button from 'cozy-ui/transpiled/react/Buttons';
 import Switch from 'cozy-ui/transpiled/react/Switch';
 import Slider from 'cozy-ui/transpiled/react/Slider';
@@ -11,10 +11,11 @@ import ConfirmDialog from 'cozy-ui/transpiled/react/CozyDialogs/ConfirmDialog';
 import type { DiskInfo, NetCheck, PrefsTab, UiConfig, UiState } from '../../shared/ipc';
 import { LauncherTab } from './LauncherPrefs';
 import { IndexTab } from './IndexPrefs';
+import { VisioTab } from './VisioPrefs';
 import { deviceName, formatBytes, formatRelative, statusView } from '../../shared/present';
 import { FolderTree } from '../FolderTree';
 import { FileIcon } from '../fileIcon';
-import { AccountBadge } from '../components';
+import { AccountBadge, Select } from '../components';
 import { twake, useNow, useRpc } from '../hooks';
 
 const GB = 1024 ** 3;
@@ -25,6 +26,7 @@ const TABS: { id: PrefsTab; label: string; icon: React.ComponentType<React.SVGAt
   { id: 'account', label: 'Comptes', icon: AccountIcon },
   { id: 'launcher', label: 'Lanceur', icon: Magnifier },
   { id: 'index', label: 'Recherche', icon: TextInfo },
+  { id: 'visio', label: 'Visio', icon: Videos },
   { id: 'adv', label: 'Avancé', icon: BugReport },
 ];
 
@@ -41,7 +43,7 @@ export function Preferences({ state }: { state: UiState }) {
             {state.accounts!.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
           </select>
         )}
-        {TABS.map(t => <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)} data-testid={`tab-${t.id}`}><Icon icon={t.icon} size={16} />{t.label}</button>)}
+        {TABS.filter(t => t.id !== 'visio' || state.accounts?.some(a => a.visio)).map(t => <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)} data-testid={`tab-${t.id}`}><Icon icon={t.icon} size={16} />{t.label}</button>)}
       </nav>
       <section className="p-main">
         {tab === 'offline' && <OfflineTab state={state} set={set} />}
@@ -50,6 +52,7 @@ export function Preferences({ state }: { state: UiState }) {
         {tab === 'account' && <AccountTab state={state} set={set} />}
         {tab === 'launcher' && <LauncherTab state={state} />}
         {tab === 'index' && <IndexTab />}
+        {tab === 'visio' && <VisioTab state={state} set={set} />}
         {tab === 'adv' && <AdvancedTab state={state} set={set} />}
       </section>
     </div>
@@ -57,10 +60,6 @@ export function Preferences({ state }: { state: UiState }) {
 }
 
 type TabProps = { state: UiState; set: (p: Partial<UiConfig>) => void };
-
-function Select<T extends string>({ value, options, onChange, testid }: { value: T; options: [T, string][]; onChange: (v: T) => void; testid?: string }) {
-  return <select className="native-select" value={value} onChange={e => onChange(e.target.value as T)} data-testid={testid}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>;
-}
 
 function Toggle({ checked, onChange, testid }: { checked: boolean; onChange: (v: boolean) => void; testid?: string }) {
   return <Switch checked={checked} onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.checked)} inputProps={{ 'data-testid': testid }} color="primary" />;
