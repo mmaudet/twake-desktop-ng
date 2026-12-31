@@ -2,6 +2,7 @@
 // Linux: the menu is the whole tray UI (StatusNotifierItem shows menus only, clicks are unreliable).
 // Windows/macOS: the rich panel opens on click; this menu is the right-click fallback.
 import type { ActivityEntry, SyncStatus } from '../service/contract';
+import type { NextMeeting } from './meetings';
 import { describeActivity, quotaLine, statusView } from './present';
 import type { StatusView, ViewKind } from './present';
 
@@ -11,7 +12,7 @@ import type { StatusView, ViewKind } from './present';
 // browser ("Ouvrir Twake web").
 export type TrayAction =
   | 'home' | 'main' | 'search' | 'open-drive' | 'apps' | 'activity' | 'conflicts' | 'pause' | 'resume' | 'prefs' | 'quit' | 'panel' | 'restart-service' | 'wizard'
-  | 'add-account';
+  | 'add-account' | 'join-meeting';
 
 /** Labels shared by the Linux menu, the panel's context menu and the panel (same order everywhere). */
 export const LABELS = {
@@ -36,6 +37,8 @@ export interface TrayItem {
   submenu?: TrayItem[];
   /** Account the action is for (several accounts, ADR 034). */
   account?: string;
+  /** The meeting to join. */
+  url?: string;
 }
 
 /** One account in the menu (several accounts, ADR 034). */
@@ -58,6 +61,8 @@ export interface TrayInput {
   now?: number;
   /** Every account, when there are several (ADR 034): one block per account in the menu. */
   accounts?: TrayAccount[];
+  /** The next meetings of the accounts that have Visio (ADR 039). */
+  meetings?: NextMeeting[];
 }
 
 /** Order of importance of a state (the icon of several accounts shows the most important one, Q6). */
@@ -78,7 +83,7 @@ export function mostImportant<T extends { status: SyncStatus | null; connected: 
 function buildMultiMenu(input: TrayInput, accounts: TrayAccount[]): TrayItem[] {
   const top = mostImportant(accounts, input.now)!;
   const allOk = top.view.kind === 'ok';
-  const items: TrayItem[] = [{ label: allOk ? '✓ Tous vos comptes sont à jour' : `${top.view.title} (${top.account.label})`, enabled: false }];
+  const items: TrayItem[] = [{ label: allOk ? '✓ Tous vos comptes sont à jour' : `${top.view.title} (${top.account.label})`, enabled: false }, ...meetingItems(input)];
   for (const a of accounts) {
     const view = statusView(a.status, a.connected, [], input.now);
     items.push(SEP, { label: `${a.label} — ${stateLine(view)}`, enabled: false });
@@ -106,6 +111,12 @@ function buildMultiMenu(input: TrayInput, accounts: TrayAccount[]): TrayItem[] {
 
 const SEP: TrayItem = { separator: true };
 
+const short = (title: string) => (title.length > 40 ? `${title.slice(0, 39).trimEnd()}…` : title);
+/** The next meetings, right after the state. */
+const meetingItems = ({ meetings = [] }: TrayInput): TrayItem[] => (!meetings.length ? [] : [SEP,
+  { label: 'Prochaines réunions', enabled: false },
+  ...meetings.map(m => ({ label: `${m.hours} · ${short(m.title)}${m.label ? ` (${m.label})` : ''}`, action: 'join-meeting' as const, url: m.url, account: m.account }))]);
+
 export function stateLine(view: StatusView): string {
   return (view.kind === 'ok' ? '✓ ' : '') + view.title;
 }
@@ -131,7 +142,7 @@ export function buildLinuxMenu(input: TrayInput): TrayItem[] {
   const quota = quotaLine(status);
   if (quota && connected) items.push({ label: quota, enabled: false });
   if (!connected) items.push({ label: 'Relancer le service', action: 'restart-service' });
-  items.push(SEP,
+  items.push(...meetingItems(input), SEP,
     { label: LABELS.home, action: 'home' },
     { label: LABELS.main, action: 'main' },
     { label: LABELS.search, action: 'search' },
@@ -164,6 +175,7 @@ export function buildPanelContextMenu(input: TrayInput): TrayItem[] {
   const view = statusView(input.status, input.connected, [], input.now);
   return [
     { label: stateLine(view), enabled: false },
+    ...meetingItems(input),
     SEP,
     { label: LABELS.home, action: 'home' },
     { label: LABELS.main, action: 'main' },
@@ -184,8 +196,9 @@ export function buildPanelContextMenu(input: TrayInput): TrayItem[] {
 /** Tooltip of the tray icon. */
 export function tooltip(input: TrayInput): string {
   if (input.onboarding) return 'Twake Desktop NG';
+  const next = input.meetings?.[0], meeting = next ? ` · ${next.hours} ${next.title}` : '';
   if (input.accounts && input.accounts.length > 1) {
-    return `Twake Desktop NG — ${input.accounts.map(a => `${a.label} : ${statusView(a.status, a.connected, [], input.now).title}`).join(' · ')}`;
+    return `Twake Desktop NG — ${input.accounts.map(a => `${a.label} : ${statusView(a.status, a.connected, [], input.now).title}`).join(' · ')}${meeting}`;
   }
-  return `Twake Desktop NG — ${statusView(input.status, input.connected, [], input.now).title}`;
+  return `Twake Desktop NG — ${statusView(input.status, input.connected, [], input.now).title}${meeting}`;
 }

@@ -13,6 +13,7 @@ import type { ActivityEntry, Conflict, FilesQueryEntry, MethodName, SearchHit, S
 import { hitsOfServerSearch } from '../shared/remote-search';
 import { IPC } from '../shared/ipc';
 import type { AccountConfig, AccountView, AppsList, Bounds, PrefsTab, RpcReply, TwakeApp, UiAction, UiConfig, UiState, ViewName, WizardEvent, WizardStage } from '../shared/ipc';
+import { nextMeetings } from '../shared/meetings';
 import { deviceName, driveMoveNotice, statusView } from '../shared/present';
 import { buildLinuxMenu, buildPanelContextMenu, mostImportant, tooltip } from '../shared/trayMenu';
 import type { TrayAction, TrayItem } from '../shared/trayMenu';
@@ -29,8 +30,10 @@ import type { OAuthClient } from './oauth';
 import { diskInfo, filesToOpen, hasTrayHost, launchRaised, netCheck, OFFICE_EXT, setLaunchAtLogin, systemChecks } from './system';
 import { OfficeManager, registerOfficeSchemes } from '../office';
 import { AppWindows } from '../apps/windows';
+import { VISIO } from '../visio/site';
 import { startUpdater } from './updater';
 import { Launcher } from './launcher';
+import { micKeysOf, visioOf } from './visio';
 
 // ---------------------------------------------------------------- options
 const argv = process.argv.slice(1);
@@ -423,6 +426,7 @@ function trayInput() {
   return {
     status: p?.hub.status ?? null, connected: p?.hub.connected ?? false, activity: p?.hub.activity ?? [], onboarding: !p,
     accounts: multi() ? accountList().map(r => ({ id: r.id, label: r.config.label, folder: path.basename(r.config.mountPoint), status: r.hub.status, connected: r.hub.connected, activity: r.hub.activity })) : undefined,
+    meetings: nextMeetings(accountList().map(r => ({ id: r.id, label: r.config.label, visio: r.visio?.view() }))),
   };
 }
 
@@ -430,7 +434,7 @@ function toElectronMenu(items: TrayItem[]): MenuItemConstructorOptions[] {
   return items.map(i => i.separator ? { type: 'separator' as const } : {
     label: i.label, enabled: i.enabled ?? true,
     submenu: i.submenu ? toElectronMenu(i.submenu) : undefined,
-    click: i.action ? () => void trayAction(i.action!, i.account) : undefined,
+    click: i.action ? () => void trayAction(i.action!, i.account, i.url) : undefined,
   });
 }
 
@@ -474,7 +478,7 @@ function togglePanel() {
   openView('panel');
 }
 
-async function trayAction(a: TrayAction, account?: string) {
+async function trayAction(a: TrayAction, account?: string, url = '') {
   log('tray-action', { action: a, ...(account ? { account } : {}) });
   const r = account ? runtimes.get(account) : undefined;
   const call = (x: AccountRuntime | undefined, m: 'pause' | 'resume') => Promise.all((x ? [x] : accountList()).map(y => y.client.call(m).catch(e => log('rpc-error', { method: m, account: y.id, error: String(e) }))));
@@ -492,6 +496,7 @@ async function trayAction(a: TrayAction, account?: string) {
     case 'panel': return openView('panel');
     case 'wizard': return openView('wizard');
     case 'add-account': return addAccount();
+    case 'join-meeting': return uiAction({ type: 'join-meeting', url, account });
     case 'restart-service': return restartService(r);
     case 'quit': return app.quit();
   }
@@ -528,6 +533,8 @@ async function uiAction(a: UiAction, sender?: Electron.WebContents): Promise<unk
     case 'open-home': return void openHome(r ?? primary());
     // Twake applications in their own windows (lot 8, src/apps).
     case 'open-app': return r || primary() ? void openApp((r ?? primary())!, a.slug) : undefined;
+    case 'join-meeting': return /^https?:\/\//.test(a.url) ? r?.visio?.join(a.url) : undefined;
+    case 'visio-signin': return r?.visio?.signInFromViews();
     case 'open-launcher': return void launcher?.show(a.source ?? 'main');
     case 'reauthorize': return void openView('wizard', { mode: 'reauth', account: (r ?? primary())?.id ?? '' });
     case 'close': return BrowserWindow.fromWebContents(sender!)?.close();
@@ -659,6 +666,7 @@ async function removeAccount(r: AccountRuntime, when: 'now' | 'sent') {
   const sec = await r.secrets.load().catch(e => { log('secrets-error', { account: r.id, error: String(e) }); return null; });
   await r.secrets.clear().catch(e => log('secrets-error', { account: r.id, error: String(e) }));
   removing.add(r.id);
+  const visioLeft = r.visio?.forget(); // what this computer keeps of it at once, then its token on the server
   await r.stop();
   runtimes.delete(r.id);
   if (!runtimes.size) lastAppWindows = r.appWindows;
@@ -695,6 +703,7 @@ async function removeAccount(r: AccountRuntime, when: 'now' | 'sent') {
     try { await revokeClient(acc.url, sec.client_id, sec.registration_access_token); log('oauth-revoked', { url: acc.url }); }
     catch (e) { log('oauth-revoke-failed', { error: String(e) }); }
   }
+  await visioLeft;
   const webSession = await r.appWindows?.signOut().catch(e => { log('apps-signout-error', { error: String(e) }); return 'error'; });
   r.forgetApps();
   if (local && !acc.legacy) fs.rmSync(r.paths.appsDir, { recursive: true, force: true });
@@ -720,9 +729,16 @@ function setAsideOrphanedSlot(a: AccountConfig) {
 }
 
 // ---------------------------------------------------------------- application windows (lot 8, one set per account)
+const micKeys = micKeysOf({ config: () => config.get(), log: (event, data) => log(event, { component: 'visio', ...data }) });
+
 function attachAppWindows(r: AccountRuntime) {
   if (r.appWindows) return;
+  r.visio = visioOf(r, {
+    micKeys, config: () => config.get(), open: url => openApp(r, VISIO, url), openUrl: u => void openUrl(u), named: text => withLabel(text, r), changed: broadcastState,
+    log: (event, data) => log(event, { component: 'visio', account: r.id, ...data }), test: TEST,
+  });
   r.appWindows = new AppWindows({
+    visio: r.visio,
     accountUrl: () => (runtimes.has(r.id) || removing.has(r.id) ? r.config.url : null), userData: r.paths.appsDir, distMain: __dirname,
     partition: r.paths.partition, appIdSuffix: r.config.legacy ? undefined : r.id,
     rpc: (method, params) => r.client.call(method, params as never), serviceConnected: () => r.client.connected, apiFetch: (p, i) => r.deviceFetch(p, i),
@@ -953,6 +969,7 @@ function registerIpc() {
     const { mountPoint: _m, offlineMode: _o, autoLoginOffered: _x, ...global } = patch;
     const c = config.set(global);
     if ('launchAtLogin' in patch) applyLaunchAtLogin(c.launchAtLogin);
+    if ('visioMicShortcut' in patch) micKeys.apply();
     broadcastState();
     return configFor(acc);
   });
@@ -1165,7 +1182,7 @@ app.whenReady().then(async () => {
     (globalThis as Record<string, unknown>).__tdesk = {
       openView: (v: ViewName, args?: Record<string, string>) => { openView(v, args); return true; },
       trayMenu: () => lastMenu,
-      trayAction: (a: TrayAction, account?: string) => trayAction(a, account),
+      trayAction,
       mock: (method: string, params?: Record<string, unknown>, account?: string) => byId(account)?.mockHandle(method, params),
       state: (account?: string) => uiState(account ? { account } : {}),
       // Several accounts (ADR 034): ids in order, their views, the last account menu shown (and choosing in it).
@@ -1211,6 +1228,8 @@ app.whenReady().then(async () => {
       // (a getter: the primary account may come later, from the wizard)
       get apps() { return (primary()?.appWindows ?? lastAppWindows)?.testHooks(); },
       appsOf: (account: string) => runtimes.get(account)?.appWindows?.testHooks(),
+      get visio() { return primary()?.visio; },
+      micKeys,
       openApp: (slug: string, url?: string, account?: string) => { const r = byId(account); if (r) openApp(r, slug, url); return !!r; },
       // « Accueil » (P37) and « Déconnecter cet appareil » (P47: how the web session was ended).
       openHome: (account?: string) => { openHome(byId(account)); return true; },

@@ -9,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AccountRuntime, sortApps } from '../../src/main/account-runtime';
 import type { AccountConfig } from '../../src/shared/ipc';
 
-const INSTALLED = [['home', 'Home'], ['dataproxy', 'cozy-data-proxy'], ['chatng', 'Twake Chat'], ['chat', 'Chat'], ['notes', 'Notes'], ['drive', 'Drive'], ['onboarding', 'Onboarding']];
+/** The applications of a space; those of the test. */
+const APPS = [['home', 'Home'], ['dataproxy', 'cozy-data-proxy'], ['chatng', 'Twake Chat'], ['chat', 'Chat'], ['notes', 'Notes'], ['drive', 'Drive'], ['onboarding', 'Onboarding']];
+let installed = APPS;
 
 let dir: string, server: http.Server, url: string;
 /** Answer of `GET /settings/flags`: the flags, or a status. */
@@ -18,10 +20,11 @@ let flags: Record<string, unknown> | number;
 beforeEach(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apps-list-'));
   flags = {};
+  installed = APPS;
   server = http.createServer((req, res) => {
     const attributes = req.url === '/settings/flags' ? flags : undefined;
     res.statusCode = typeof attributes === 'number' ? attributes : 200;
-    if (req.url === '/apps/') res.end(JSON.stringify({ data: INSTALLED.map(([slug, name]) => ({ attributes: { slug, name, state: 'ready' } })) }));
+    if (req.url === '/apps/') res.end(JSON.stringify({ data: installed.map(([slug, name]) => ({ attributes: { slug, name, state: 'ready' } })) }));
     else if (req.url === '/settings/flags') res.end(JSON.stringify({ data: { attributes } }));
     else { res.statusCode = 404; res.end(); }
   });
@@ -93,6 +96,21 @@ describe('applications of the space', () => {
     server.closeAllConnections();
     await new Promise(r => server.close(r));
     expect((await slugs(runtime()))[0]).toBe('notes');
+  });
+
+  it('the Meet site of Visio is known with them, and again when started offline', async () => {
+    flags = { 'visio.embedded-app-url': 'https://meet.example.org/' };
+    const rt = runtime();
+    await rt.listApps();
+    expect(rt.meetSite()).toBeNull(); // the application is not there
+    installed = [...APPS, ['visio', 'Visio']];
+    rt.appsCache!.at = 0;
+    await rt.listApps();
+    expect(rt.meetSite()).toBe('https://meet.example.org');
+    rt.appsCache!.at = 0;
+    flags = 500;
+    await rt.listApps();
+    expect([rt.meetSite(), runtime().meetSite()]).toEqual(['https://meet.example.org', 'https://meet.example.org']);
   });
 });
 

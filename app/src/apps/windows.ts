@@ -21,6 +21,8 @@
 //    replaced, once a minute at most, by the application address with a new code. The code is never logged nor kept.
 //  - Signing out (P47): the web session is ended on the server from a Twake page (its application token), then the
 //    partition and the copies are emptied.
+//  - Visio (ADR 039, src/visio): the requests to its Meet site go with the token of the user, which the pages never see;
+//    the links of its meetings, clicked in any application, open in its window.
 import { BaseWindow, BrowserWindow, clipboard, Menu, nativeImage, net, session, WebContentsView } from 'electron';
 import { Readable } from 'node:stream';
 import fs from 'node:fs';
@@ -32,6 +34,8 @@ import type { Notice, OfflineService, PlainRequest, PlainResponse, ServiceItem, 
 import { APP_PACKAGE_MAX_BYTES, appFilesOf, contentTypeOf } from './prefetch';
 import { appUrl, classifyNavigation, fileRouteOf, isBlockedHost, slugOfHost, slugOfUrl, spaceHosts } from './hosts';
 import { loginRedirectTarget, stripSessionCode } from '../main/oauth';
+import type { Visio } from '../visio';
+import { VISIO } from '../visio/site';
 import type { SpaceHosts } from './hosts';
 
 export const APPS_PARTITION = 'persist:twake-apps';
@@ -80,6 +84,8 @@ export interface AppWindowsDeps {
   accountBand?: () => AccountBandInfo | null;
   /** « Autre compte » of the band: the same application in another account. */
   switchAccount?: (slug: string, accountId: string) => void;
+  /** Visio of the account (ADR 039). */
+  visio?: Pick<Visio, 'answer' | 'send' | 'openLink' | 'opened'>;
   icon?: Electron.NativeImage;
   log: (event: string, data?: Record<string, unknown>) => void;
   test: boolean;
@@ -268,9 +274,19 @@ class AppWindow {
     ]);
   }
 
+  /** Loads an address: the window leaves the "needs the network" page. */
+  async load(url: string) {
+    this.showsNeedsNetwork = false;
+    // Visio gives its frame the route that its own page was loaded with: another route alone would change nothing.
+    let sameDocument: boolean | undefined;
+    const started = (e: { isMainFrame: boolean; isSameDocument: boolean }) => { if (e.isMainFrame) sameDocument ??= e.isSameDocument; };
+    this.wc.on('did-start-navigation', started);
+    try { await this.wc.loadURL(url); } finally { if (!this.wc.isDestroyed()) this.wc.off('did-start-navigation', started); }
+    if (sameDocument && this.slug === VISIO) this.wc.reload();
+  }
+
   reload() {
-    if (this.showsNeedsNetwork) { this.showsNeedsNetwork = false; void this.wc.loadURL(this.home); }
-    else this.wc.reload();
+    if (this.showsNeedsNetwork) void this.load(this.home); else this.wc.reload();
   }
 }
 
@@ -400,6 +416,9 @@ export class AppWindows {
   private async handle(req: GlobalRequest): Promise<GlobalResponse> {
     const u = new URL(req.url);
     if (isBlockedHost(u.host)) { this.stats.blocked++; return new Response(null, { status: 204 }); }
+    const { visio } = this.d;
+    const signedIn = await visio?.answer(req);
+    if (signedIn) return signedIn;
     const s = this.space();
     const slug = s ? slugOfHost(s, u.host) : null;
     const driveOrigin = s ? appUrl(s, 'drive').replace(/\/$/, '') : '';
@@ -415,7 +434,7 @@ export class AppWindows {
     const keepBody = (forDrive || !!kept) && req.method === 'POST' && /\/_find$/.test(u.pathname);
     const body = keepBody ? await req.clone().text() : '';
     try {
-      const res = await this.passThrough(req);
+      const res = await (visio ? visio.send(req, (r, token) => this.passThrough(r, token)) : this.passThrough(req));
       this.stats.passed++;
       // Tests: what Drive asks online (the e2e checks which views it reads, and how).
       if (forDrive && this.d.test) this.d.log('apps-online-request', { method: req.method, host: u.host, path: u.pathname, search: new URL(stripSessionCode(req.url)).search.slice(0, 300), status: res.status, ...(body ? { body: body.slice(0, 2000) } : {}) });
@@ -463,8 +482,8 @@ export class AppWindows {
   /** The request, sent to the network by the partition's own stack (its cookies, its cache, its proxy). Built on
    *  `net.request` rather than `ses.fetch`: a redirect must go back to Chromium for the page's address to follow it
    *  (login → application), and `ses.fetch` either follows it itself (the page keeps the first address) or, with
-   *  `redirect: 'manual'`, fails ("Redirect was cancelled", Electron 45). */
-  private passThrough(req: GlobalRequest): Promise<GlobalResponse> {
+   *  `redirect: 'manual'`, fails ("Redirect was cancelled", Electron 45). `token`: added to it (Visio). */
+  private passThrough(req: GlobalRequest, token?: string | null): Promise<GlobalResponse> {
     return new Promise((resolve, reject) => {
       const origin = req.headers.get('origin') ?? undefined;
       const cr = net.request({ method: req.method, url: req.url, session: this.ses, redirect: 'manual', useSessionCookies: true,
@@ -473,6 +492,7 @@ export class AppWindows {
         if (/^(host|content-length|connection|origin|cookie|transfer-encoding)$/i.test(k)) return;
         try { cr.setHeader(k, v); } catch { /* header managed by the network stack */ }
       });
+      if (token) cr.setHeader('Authorization', `Bearer ${token}`);
       cr.on('redirect', (status, _method, location) => {
         cr.abort();
         resolve(new Response(null, { status, headers: { location } }));
@@ -814,7 +834,7 @@ export class AppWindows {
     const target = url && slugOfHost(s, safeHost(url)) === slug ? url : home;
     const existing = this.wins.get(slug);
     if (existing && !existing.base.isDestroyed()) {
-      if (url) void this.entryUrl(s, target).then(u => existing.wc.loadURL(u)).catch(() => { /* did-fail-load handles it */ });
+      if (url) void this.entryUrl(s, target).then(u => existing.load(u)).catch(() => { /* did-fail-load handles it */ });
       if (existing.base.isMinimized()) existing.base.restore();
       existing.base.show(); existing.base.focus();
       return existing.base;
@@ -823,6 +843,7 @@ export class AppWindows {
     this.wins.set(slug, w);
     w.base.show();
     w.setBand(this.restingBand(w));
+    if (slug === VISIO) this.d.visio?.opened(w.wc);
     this.d.log('app-window-open', { slug });
     if (this.offline && slug !== 'drive' && !(KEPT_APPS.includes(slug) && this.keptApp(s, slug).hasShell())) w.showNeedsNetwork(false);
     else void this.entryUrl(s, target).then(u => w.wc.loadURL(u)).catch(() => { /* did-fail-load handles it */ });
@@ -898,6 +919,7 @@ export class AppWindows {
 
   private external(url: string) {
     if (!/^(https?:|mailto:|tel:)/.test(url)) { this.d.log('app-link-dropped', { scheme: url.split(':')[0] }); return; }
+    if (this.d.visio?.openLink(url)) return;
     this.d.log('app-link-external', { host: safeHost(url) || url.split(':')[0] });
     this.d.openExternal(url);
   }
