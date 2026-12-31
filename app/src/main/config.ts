@@ -26,6 +26,8 @@ export const DEFAULT_CONFIG = (home = os.homedir()): UiConfig => ({
   logLevel: 'normal',
   launcherShortcut: '',
   launcherEnabled: true,
+  visioReminder: 5,
+  visioMicShortcut: '',
 });
 
 export class ConfigStore {
