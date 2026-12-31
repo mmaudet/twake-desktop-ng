@@ -12,7 +12,9 @@ _Fichier de décisions entre Ben et la session du chantier « visio » (créé l
 - **Où en est le chantier** (2026-12-31) : tout ce que décrit la spécification est écrit, dans `app/src/visio/`, et se branche en quatre points sur les fenêtres des applications (`architecture/applications-pwa.md`, § 9 septies). Une branche existe sur `main`, une autre sur le portage macOS, pas encore fusionné. Rien n'est proposé avant tes réponses à Q1, Q2 et Q3.
 - **Vérifié contre une organisation simulée** (espace, application Visio, site Meet, page de connexion, agenda) : 30 vérifications sous Linux, 26 sur un Mac, dans la vraie application. La suite tourne dans la CI (`ONLY=visio bin/e2e app`).
 - **Vérifié sur meet.linagora.com, avec un compte d'essai** : connexion sans rien montrer (1,4 s), réunion créée et rejointe à son nom, jeton renouvelé, agenda lu, rappel, « Rejoindre » ; une fenêtre d'essai partagée, sans le choix de macOS, reçue par un second participant (1800 × 1080), qui a vu aussi la fin du partage. Sous Linux, en invité : micro coupé et rendu par le raccourci, écran choisi dans la fenêtre de l'application et montré par le site (1920 × 1080), raccourci rendu à la sortie de la réunion.
-- **Pas vérifié** : le choix de l'écran par macOS et le son qui l'accompagne ; Windows : la CI en construit l'installeur, personne n'y a encore lancé Visio ; Linux sous Wayland ; un paquet Mac signé avec la caméra et le micro ; un autre site que meet.linagora.com.
+- **Essayé par Michel-Marie sur son Mac, avec son propre compte** (2026-12-31) : connexion, ses vraies réunions, réunion à son nom avec caméra et micro, fenêtre choisie dans celle de macOS et reçue en mouvement par un second participant (1840 × 1078), micro coupé et rendu au clavier depuis une autre application, question posée avant de passer d'une réunion à l'autre. Le rappel est parti à l'heure ; un mode de concentration du Mac l'a rangé sans l'afficher (`specs/visio.md`, § 3.5).
+- **Le partage sur Mac demande Electron 46** (Q9). Avec la 45, annuler le choix d'écran de macOS bloque les partages suivants, et le son ne part pas. Le même essai refait avec la 46 (bêta 8) : après une annulation, deux partages reçus de suite, puis une fenêtre reçue avec le son du Mac.
+- **Pas vérifié** : Windows : la CI en construit l'installeur, personne n'y a encore lancé Visio ; Linux sous Wayland ; le paquet Mac du projet, avec la caméra et le micro ; un autre site que meet.linagora.com.
 
 ## Place dans l'application
 
@@ -30,6 +32,12 @@ _Fichier de décisions entre Ben et la session du chantier « visio » (créé l
   - <u>**Réponse**</u> :
 - **Q4** `🟠 à répondre` — **Caméra et micro des autres applications.** Aujourd'hui, n'importe quelle page de nos fenêtres peut les ouvrir sans question : c'est le comportement d'Electron. L'écran, lui, est réservé au site Meet. Sur Mac, une fois l'accord donné à Twake Desktop NG pour Visio, il vaut pour toutes les pages. On les réserve aussi au site Meet ?
   - *Recommandation* : pas dans ce chantier. Chat peut en avoir besoin, je ne l'ai pas vérifié. À faire dans une PR à part, avec la liste des applications qui s'en servent.
+  - <u>**Réponse**</u> :
+
+## Partage d'écran sur Mac
+
+- **Q9** `🟠 à répondre` — **Electron 46.** Le projet est en 45. Sur Mac, le partage d'écran a besoin de la 46, dont la version finale est attendue vers le 5 janvier 2027 (calendrier de Chromium 160). On y passe pour les trois systèmes ?
+  - *Recommandation* : oui, dans une PR à part, dès la version finale et avant de publier la version Mac. Rien à changer dans notre code : la suite « visio » passe sur un Mac avec la bêta 8 (26 vérifications). Linux et Windows restent à essayer avec la 46.
   - <u>**Réponse**</u> :
 
 ## Réunions

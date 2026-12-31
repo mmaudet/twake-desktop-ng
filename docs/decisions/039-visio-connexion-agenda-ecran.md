@@ -29,7 +29,7 @@ le 2026-12-31 sur meet.linagora.com et son agenda, avec un compte d'essai.
 - **Écran** : macOS 15 et suivants montrent leur propre choix. Sous Linux et Windows, une fenêtre de l'application
   propose les écrans et les fenêtres. Sous Wayland, c'est le bureau qui demande : l'application ne s'en remet à lui que
   là où Chromium le fait aussi, sinon elle partagerait un écran que personne n'a choisi. Seul le site Meet peut demander
-  l'écran.
+  l'écran. Le son de l'ordinateur l'accompagne sous Windows, et sur Mac à partir d'Electron 46.
 - **Micro** : un raccourci global, pris seulement pendant une réunion, appuie sur le raccourci du site (Ctrl D) dans sa
   page. Le site reste seul à décider : un organisateur peut avoir fermé les micros.
 
@@ -43,6 +43,9 @@ le 2026-12-31 sur meet.linagora.com et son agenda, avec un compte d'essai.
   jeton.
 - **Une application Visio à part** : connexion, icône, mises à jour et signature à refaire, une application de plus à
   installer. La partie propre à Visio tient dans un dossier (`app/src/visio/`), sans dépendance nouvelle.
+- **Contourner Electron 45 sur Mac** : il répond à notre place au choix d'écran de macOS, avec l'image seule, et ne dit
+  rien d'une annulation. On pourrait l'imiter avec son numéro interne (`window:-4:…`) et deviner l'annulation, mais la
+  version 46 refuse ce numéro et règle les deux d'elle-même (electron/electron#51243).
 
 ## Sécurité
 - Le jeton n'est ajouté qu'aux requêtes que **le site lui-même** envoie à ses propres adresses (`initiatorOrigin`, donné
@@ -76,3 +79,5 @@ le 2026-12-31 sur meet.linagora.com et son agenda, avec un compte d'essai.
   meet.linagora.com et visio.twake.app.
 - Un second jeton écrit par l'application, hors du compte partagé avec le service : écart avec l'ADR 015 (question Q3).
 - Mac : le paquet demande les droits « caméra » et « micro », et dit à quoi ils servent.
+- **Mac : il faut Electron 46** (question Q9). Avec la 45, annuler le choix d'écran bloque les partages suivants. Essayé
+  avec la bêta 8, sans rien changer à notre code : l'annulation est comprise, et le son part avec l'image.

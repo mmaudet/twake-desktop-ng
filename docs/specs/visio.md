@@ -15,7 +15,7 @@ _Version 0.1 — 2026-12-31 — Statut : **à valider par Ben** (questions : `do
 3. J'entre dans les réunions à mon nom, et je peux en créer.
 4. Un lien de réunion cliqué dans Drive, Mail, Chat ou Agenda ouvre la réunion dans la fenêtre Visio.
 5. Si je suis déjà dans une réunion, l'application me demande avant de m'en faire sortir.
-6. Je montre un écran ou une fenêtre. Sous Windows, je peux y ajouter le son de l'ordinateur ; sur Mac, si macOS le propose (à vérifier).
+6. Je montre un écran ou une fenêtre. Sous Windows, je peux y ajouter le son de l'ordinateur ; sur Mac, il part avec l'image (à partir d'Electron 46).
 7. Je coupe et je rends mon micro au clavier depuis n'importe quelle application. Un signe discret me dit ce qu'il est devenu.
 8. Je choisis ce raccourci, ou aucun. En dehors des réunions, il reste aux autres applications.
 9. Je vois mes trois prochaines réunions, y compris celles en cours, dans le panneau et la fenêtre principale, avec « Rejoindre », et dans le menu de l'icône, où je clique sur la réunion. La prochaine est aussi dans l'info-bulle de l'icône.
@@ -54,11 +54,13 @@ _Version 0.1 — 2026-12-31 — Statut : **à valider par Ben** (questions : `do
 | | Mac (15 et suivants) | Windows | Linux |
 |---|---|---|---|
 | Choix de l'écran | fenêtre de macOS | fenêtre de l'application | fenêtre de l'application ; sous Wayland, celle du bureau |
-| Son de l'ordinateur | demandé à macOS, **à vérifier** | case à cocher, décochée : il contient aussi la voix des participants | non |
+| Son de l'ordinateur | toujours, à partir d'Electron 46 | case à cocher, décochée : il contient aussi la voix des participants | non |
 | Raccourci du micro | ⌃ ⌥ M, sinon ⇧ ⌘ D | Ctrl Maj M, sinon Ctrl Maj D | Super Maj M, sinon Ctrl Alt M (GNOME : Ctrl Alt M, sinon Ctrl Maj M) ; aucun sous Wayland |
 | Bouton « Rejoindre » du rappel (un clic sur la notification suffit partout) | non, question Q7 | oui | selon le bureau |
 
 - Le raccourci du micro est le même pour tous les comptes. Dans deux réunions à la fois, il agit dans la dernière où l'utilisateur est entré.
+- **Mac : Electron 46** (question Q9). Avec la 45, une annulation dans la fenêtre de macOS n'est jamais signalée au site, et plus aucun partage ne part ensuite ; le son ne part pas non plus. Avec la 46, le son part avec l'image, même pour une seule fenêtre : c'est celui de tout l'ordinateur, donc aussi la voix des participants tant que le site ne demande pas `restrictOwnAudio`. À obtenir du site avant de publier sur Mac.
+- **Mac : accord pour le son.** macOS demande une fois si l'application peut enregistrer le son de l'ordinateur. Tant que l'utilisateur n'a pas répondu, le partage est muet.
 
 ### 3.5 Prochaines réunions et rappels
 
@@ -67,6 +69,7 @@ _Version 0.1 — 2026-12-31 — Statut : **à valider par Ben** (questions : `do
 - Une réunion finie n'est plus montrée : elle prendrait l'une des trois lignes à une réunion à venir. (Twake Visio sur téléphone la garde une heure.)
 - Est une réunion : un rendez-vous qui a un lien, d'abord celui que l'agenda y a mis pour elle, puis celui du lieu ou de la description. D'une journée entière, il est montré, sans rappel.
 - Les rappels se décident sur l'heure et non sur des minuteries : un ordinateur qui a dormi dit au réveil ce qu'il a manqué, jusqu'à dix minutes après le début.
+- **Mac : mode de concentration.** macOS range alors le rappel dans le centre de notifications sans l'afficher, sauf si l'utilisateur autorise l'application dans ce mode. Electron ne propose pas les notifications « urgentes » de macOS, qui passeraient outre.
 - Un agenda illisible garde ce qu'on en savait, même quand les autres agendas de l'utilisateur se lisent. Rien n'en est écrit sur le disque ni dans les journaux.
 
 ### 3.6 Réglages
