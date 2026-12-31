@@ -91,7 +91,7 @@ Règles qui comptent le plus :
 | `lint` | shellcheck, syntaxe Python, JSON, YAML | `bin/test lint` |
 | `rust` | rustfmt, clippy `-D warnings`, tests unitaires (Linux, conteneur `tdesk-rust:22.04`) | `bin/test rust-fmt rust-clippy rust-unit` |
 | `app` | `pnpm install --frozen-lockfile`, `tsc`, Vitest, build de l'appli | `bin/test app-unit` |
-| `e2e-app` | interface Electron contre le service simulé (menu par D-Bus, panneau, préférences, conflits) | `ONLY=tray,panel,prefs,conflicts bin/e2e app` |
+| `e2e-app` | interface Electron contre le service simulé (menu par D-Bus, panneau, préférences, conflits, Visio) | `ONLY=tray,panel,prefs,conflicts,visio bin/e2e app` |
 | `e2e-temoin` | autotest du conteneur graphique (sonde la stack publique du mainteneur) | `bin/e2e temoin` |
 | `linux-packages` | paquets deb, rpm, AppImage (sans jeton de mise à jour) | `bin/build image && bin/build linux --no-token` |
 | `windows-packages` | clippy Windows, `twake-vfs.exe`, installateur NSIS non signé | (runner Windows seulement) |
