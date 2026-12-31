@@ -14,6 +14,7 @@ de synchronisation (`twake-sync`) par son API locale JSON-RPC et affiche ce qu'i
 | Préférences (Hors ligne, Cache et espace disque, Réseau, Compte, Avancé) | `src/renderer/views/Preferences.tsx` | `preferences.html` |
 | Résolution des conflits (liste, modifié des deux côtés, supprimé sur le serveur) | `src/renderer/views/Conflict.tsx` | `conflit.html` |
 | Lanceur (raccourci global : dossiers, fichiers, applications, commandes) et Préférences › Lanceur | `src/renderer/views/Launcher.tsx`, `LauncherPrefs.tsx`, `src/main/launcher.ts` | `lanceur.html` |
+| Visio (`docs/specs/visio.md`) : prochaines réunions (panneau, menu, fenêtre principale), Préférences › Visio, choix de l'écran à montrer, signe du micro, connexion | `src/renderer/Meetings.tsx`, `views/VisioPrefs.tsx`, `src/visio/window.ts`, `src/main/visio.ts` | — |
 
 | Modifications refusées par le serveur (P26 : raison en français, « Réessayer », « Annuler la modification ») ; refus d'un drive partagé passé en lecture seule, regroupés par drive (P48 : « Envoyer maintenant », « Annuler ») | `src/renderer/RefusedChanges.tsx` (fenêtre principale) | — |
 

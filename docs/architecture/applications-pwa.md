@@ -968,6 +968,22 @@ Limites : un partage reçu **pendant** la coupure n'apparaît qu'au retour du r�
 liens de partage publics (`/permissions/doctype/io.cozy.files/shared-by-link`) : copie gardée en ligne, comme avant ;
 `twake-vfs` (Windows) : à ajouter (voir `core/README.md`).
 
+## 9 septies. Visio : plus qu'une fenêtre (2026-12-31, ADR 039 proposé)
+
+L'application Visio d'un espace affiche le site Meet de l'organisation dans un cadre. Son module (`app/src/visio/`,
+attaché par `app/src/main/visio.ts`) se branche sur les fenêtres des applications en quatre points (`AppWindowsDeps.visio`) :
+
+| Point | Rôle |
+|---|---|
+| `answer` | le site envoie l'utilisateur à sa page de connexion (`/api/v1.0/authenticate/`) : l'application répond, connexion faite |
+| `send` | les requêtes que le site envoie à `/api/` et `/media/` partent avec le jeton de l'organisation ; refusé, il est remplacé une fois |
+| `openLink` | un lien de réunion, cliqué dans n'importe quelle application, s'ouvre dans la fenêtre Visio |
+| `opened` | la fenêtre s'ouvre : le raccourci du micro suit l'entrée en réunion et la sortie |
+
+Le site n'est reconnu que par l'origine de la page qui fait la requête (`initiatorOrigin`). Dans un espace sans Visio, le
+module se contente de relire la liste des applications une fois par heure. L'écran, la caméra et le micro passent par la
+partition (`media.ts`), l'agenda par une lecture à part (`calendar.ts`). Spécification : `specs/visio.md`.
+
 ## 10. Questions pour Ben
 
 1. **Connexion S1** : d'accord pour que l'assistant garde la session web (« Se souvenir de moi ») afin que
