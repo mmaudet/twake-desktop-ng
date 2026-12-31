@@ -6,6 +6,7 @@ import { _electron as electron } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { testVisio } from './visio/suite.mjs';
 
 const OUT = process.env.OUT || '/out';
 const SHOTS = path.join(OUT, 'screenshots');
@@ -43,12 +44,12 @@ const check = (name, ok, detail = '') => {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const sh = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
-async function launch(name, env = {}, { keep = false } = {}) {
+async function launch(name, env = {}, { keep = false, args = [] } = {}) {
   const userData = `/tmp/tdesk-e2e-${name}`;
   if (!keep) fs.rmSync(userData, { recursive: true, force: true });
   const app = await electron.launch({
     executablePath: ELECTRON,
-    args: ['--no-sandbox', '.'],
+    args: ['--no-sandbox', '.', ...args],
     env: { ...process.env, TDESK_TEST: '1', TDESK_USER_DATA: userData, TDESK_PASSWORD_STORE: 'gnome-libsecret', ...env },
   });
   app.process().stdout?.on('data', d => fs.appendFileSync(path.join(LOGS, `${name}.stdout.log`), d));
@@ -83,10 +84,10 @@ async function page(app, view, timeout = 15000) {
 
 const hook = (app, fn, arg) => app.evaluate((_e, [f, a]) => globalThis.__tdesk[f](...(a ?? [])), [fn, arg]);
 
-/** Real screen capture of a window (X11), including the window-manager title bar. */
+/** Real screen capture of a window (X11), found by its view or its title, including the window-manager title bar. */
 async function shot(app, view, file) {
   const b = await app.evaluate(({ BrowserWindow }, v) => {
-    const w = BrowserWindow.getAllWindows().find(x => x.webContents.getURL().includes(`view=${v}`) || (v === '*' && x.isVisible()));
+    const w = BrowserWindow.getAllWindows().find(x => x.webContents.getURL().includes(`view=${v}`) || (v === '*' && x.isVisible()) || x.getTitle().startsWith(v));
     if (!w) return null;
     w.show(); w.focus(); w.moveTop();
     return { ...w.getBounds(), frame: !w.isKiosk() && w.getTitle() !== '' };
@@ -977,7 +978,7 @@ async function testMultiFlow() {
   }
 }
 
-const suites = { wizard: testWizard, tray: testTrayMenu, panel: testPanel, prefs: testPreferences, conflicts: testConflicts, refused: testRefused, reauth: testReauth, flow: testFlow, multi: testMulti, multiflow: testMultiFlow };
+const suites = { wizard: testWizard, tray: testTrayMenu, panel: testPanel, prefs: testPreferences, conflicts: testConflicts, refused: testRefused, reauth: testReauth, flow: testFlow, multi: testMulti, visio: () => testVisio({ dir: OUT, sleep, check, launch, close, hook, shot }), multiflow: testMultiFlow };
 for (const [name, fn] of Object.entries(suites)) if (!ONLY || ONLY.split(',').includes(name)) await fn();
 
 const ok = results.every(r => r.ok);
