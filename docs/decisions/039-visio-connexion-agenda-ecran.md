@@ -55,8 +55,11 @@ le 2026-12-31 sur meet.linagora.com et son agenda, avec un compte d'essai.
   comme il publie la connexion (question Q2).
 - **Retirer le compte** efface ce fichier et révoque le jeton sur le serveur, y compris celui qu'un renouvellement en
   cours allait rapporter. Personne n'est reconnecté ensuite, même si la fenêtre Visio le demande avant de se fermer.
+  Vérifié le 2026-12-31 : le jeton de renouvellement est refusé aussitôt, et Meet refuse le dernier jeton d'accès.
+  L'agenda l'accepte encore quelques minutes, le temps qu'il garde la réponse de la page de connexion (cinq par défaut).
 - **Contrepartie** : un second secret sur le poste, qui ouvre le site Meet et l'agenda de l'utilisateur. Il est protégé
-  comme celui de l'espace, qui donne déjà plus (ADR 025).
+  comme celui de l'espace, qui donne déjà plus (ADR 025). Il ne dépend pas de la session de la page de connexion
+  (`offline_access`) : la fermer ne déconnecte pas l'application. Vérifié le même jour.
 
 ## Conséquences
 - `app/src/visio/` (connexion, agenda, micro, écran) et `app/src/main/visio.ts` (ce qui l'attache à l'application). Les
