@@ -7,6 +7,7 @@ import { isWayland } from '../shared/launcher';
 import { Visio } from '../visio';
 import { shareMedia } from '../visio/media';
 import { MicKeys, micCandidates } from '../visio/mic';
+import { chosenAlready } from '../visio/picker';
 import { VISIO } from '../visio/site';
 import { fileVault } from '../visio/vault';
 import { showMic, showPassage, showPicker } from '../visio/window';
@@ -62,7 +63,7 @@ export function visioOf(r: AccountRuntime, h: VisioHost): Visio {
     systemPicker: macos && !h.test,
     choose: async ({ sound }) => {
       const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 288, height: 180 } });
-      if (WAYLAND) return sources[0] ? { video: sources[0] } : null; // the desktop has just asked the user by itself
+      if (chosenAlready(sources, process.platform, process.env)) return { video: sources[0] };
       return showPicker(sources, { parent: window()?.base, icon, sound: sound && process.platform === 'win32' });
     },
     ...(macos && !h.test && {

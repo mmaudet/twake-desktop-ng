@@ -17,6 +17,11 @@ button:hover,button:focus-visible{border-color:#0a84ff;background:#d2e9ff;outlin
 img{display:block;width:100%;height:120px;object-fit:contain;background:#f3f6f9;border-radius:6px}
 span{display:block;margin-top:8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}small{display:block;color:#757779}`;
 
+/** Linux under Wayland: the desktop has asked the user by itself, and gives only what they chose. Chromium goes through it
+ *  on these terms (`DesktopCapturer::IsRunningUnderWayland`); otherwise `sources` is everything there is to show. */
+export const chosenAlready = (sources: readonly unknown[], platform: string, env: Record<string, string | undefined>) =>
+  platform === 'linux' && !!env.XDG_SESSION_TYPE?.startsWith('wayland') && env.WAYLAND_DISPLAY !== undefined && sources.length === 1;
+
 /** `sound`: that of the computer can be shared too. « Annuler » comes first: it is what the Enter key chooses. */
 export function pickerPage(shown: Shown[], sound: boolean): string {
   const screens = shown.filter(s => s.id.startsWith('screen:')), windows = shown.filter(s => !screens.includes(s));

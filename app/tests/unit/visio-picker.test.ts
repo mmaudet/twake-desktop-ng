@@ -1,6 +1,6 @@
 // What to show in a meeting, where the system does not ask by itself (Linux, Windows): the page, and what it answers.
 import { describe, expect, it } from 'vitest';
-import { choiceOf, pickerPage } from '../../src/visio/picker';
+import { choiceOf, chosenAlready, pickerPage } from '../../src/visio/picker';
 
 const shown = (id: string, name: string) => ({ id, name, image: 'data:image/jpeg;base64,AAAA' });
 const SCREEN = shown('screen:0:0', 'Entire screen'), MAIL = shown('window:12:0', 'Mail'), EVIL = shown('window:13:0', '</span><script>alert(1)</script>" & co');
@@ -29,6 +29,19 @@ describe('the page', () => {
     expect(pickerPage([SCREEN], false)).not.toContain('name="sound"');
     expect(pickerPage([SCREEN], true)).toMatch(/<input type="checkbox" name="sound">/);
   });
+});
+
+describe('it is not shown when the desktop has already asked', () => {
+  const GNOME = { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' };
+  it('Linux under Wayland: its only answer is what the user chose', () => expect(chosenAlready([MAIL], 'linux', GNOME)).toBe(true));
+  it.each([
+    // Sway started from a console: Chromium does not go through the desktop there, and lists everything.
+    ['a session that does not say it is Wayland', [SCREEN], 'linux', { XDG_SESSION_TYPE: 'tty', WAYLAND_DISPLAY: 'wayland-1' }],
+    ['no display of Wayland', [SCREEN], 'linux', { XDG_SESSION_TYPE: 'wayland' }],
+    ['several things to choose from', [MAIL, SCREEN], 'linux', GNOME],
+    ['nothing', [], 'linux', GNOME],
+    ['another system', [SCREEN], 'win32', GNOME],
+  ] as const)('%s: nobody has chosen anything yet', (_, sources, platform, env) => expect(chosenAlready(sources, platform, env)).toBe(false));
 });
 
 describe('its answer', () => {

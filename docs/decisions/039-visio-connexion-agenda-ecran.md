@@ -27,7 +27,9 @@ le 2026-12-31 sur meet.linagora.com et son agenda, avec un compte d'essai.
 - **Un site qui ne dit pas comment on s'y connecte, ou qui refuse le jeton, reste comme aujourd'hui** : il connecte
   lui-même, dans sa fenêtre. Seul l'agenda manque.
 - **Écran** : macOS 15 et suivants montrent leur propre choix. Sous Linux et Windows, une fenêtre de l'application
-  propose les écrans et les fenêtres (sous Wayland, c'est le bureau qui demande). Seul le site Meet peut demander l'écran.
+  propose les écrans et les fenêtres. Sous Wayland, c'est le bureau qui demande : l'application ne s'en remet à lui que
+  là où Chromium le fait aussi, sinon elle partagerait un écran que personne n'a choisi. Seul le site Meet peut demander
+  l'écran.
 - **Micro** : un raccourci global, pris seulement pendant une réunion, appuie sur le raccourci du site (Ctrl D) dans sa
   page. Le site reste seul à décider : un organisateur peut avoir fermé les micros.
 
