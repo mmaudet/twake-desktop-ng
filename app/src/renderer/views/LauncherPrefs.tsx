@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import Button from 'cozy-ui/transpiled/react/Buttons';
 import type { LauncherShortcut, UiState } from '../../shared/ipc';
-import { acceleratorOf, defaultShortcut, shortcutKeys } from '../../shared/launcher';
+import { defaultShortcut, shortcutKeys } from '../../shared/launcher';
+import { ShortcutCapture } from '../components';
 import { twake } from '../hooks';
 
 export function LauncherTab({ state }: { state: UiState }) {
@@ -30,13 +31,7 @@ export function LauncherTab({ state }: { state: UiState }) {
         <div className="srow">
           <div className="lbl">Raccourci du lanceur<small>Ouvre, depuis n'importe quelle application, un champ qui cherche dossiers, fichiers, applications Twake et commandes. {how}</small></div>
           {capture
-            ? <div className="sc-capture" tabIndex={0} ref={el => el?.focus()} data-testid="launcher-capture" onBlur={() => setCapture(false)}
-                onKeyDown={e => {
-                  e.preventDefault();
-                  if (e.key === 'Escape') { setCapture(false); return; }
-                  const a = acceleratorOf(e.nativeEvent);
-                  if (a) { setCapture(false); void apply(() => twake().launcher.setShortcut(a)); }
-                }}>Appuyez sur le raccourci…</div>
+            ? <ShortcutCapture testid="launcher-capture" onCancel={() => setCapture(false)} onKeys={a => { setCapture(false); void apply(() => twake().launcher.setShortcut(a)); }} />
             : keys(st?.keys ?? null)}
         </div>
         {st?.error && <div className="srow"><div className="notice err grow" data-testid="launcher-shortcut-error">{st.error}</div></div>}

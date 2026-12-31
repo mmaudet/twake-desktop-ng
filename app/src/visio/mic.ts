@@ -1,6 +1,7 @@
 // The microphone from the keyboard, whatever application is in front (ADR 039): while the user is in a meeting, a global
 // shortcut presses the site's own one (Ctrl+D) in its page. The page stays the only one to decide: an organiser may have
 // closed the microphones, the user may be waiting to be let in…
+import type { VisioView } from '../shared/ipc';
 import { isGnome } from '../shared/launcher';
 
 /** `null`: the page did not follow (no microphone, not allowed, not in the meeting yet). */
@@ -24,7 +25,7 @@ export const TOGGLE_MIC = `new Promise(done => {
  *  it is AltGr, which writes characters. */
 export function micCandidates(platform: string, chosen?: string, desktop?: string): string[] {
   if (chosen) return [chosen];
-  if (platform === 'darwin') return ['Control+Alt+M', 'Command+Shift+D'];
+  if (platform === 'darwin') return ['Control+Alt+M', 'Super+Shift+D'];
   if (platform === 'win32') return ['Control+Shift+M', 'Control+Shift+D'];
   return isGnome(desktop) ? ['Control+Alt+M', 'Control+Shift+M'] : ['Super+Shift+M', 'Control+Alt+M'];
 }
@@ -34,6 +35,8 @@ export interface MicKeysDeps {
   keys: Pick<Electron.GlobalShortcut, 'register' | 'unregister'>;
   /** The keys to try; none when the user does not want any. */
   candidates: () => string[];
+  /** Why the system gives no keys to an application, when it does not. */
+  cannot?: string;
   press: () => void;
   log: (event: string, data?: Record<string, unknown>) => void;
 }
@@ -42,11 +45,15 @@ export interface MicKeysDeps {
 export class MicKeys {
   private taken: string | null = null;
   private wanted = false;
+  private seen: VisioView['mic'] = { keys: null };
 
   constructor(private readonly d: MicKeysDeps) {}
 
   /** The keys in use; null: none (no meeting, or all of them are another application's). */
   current(): string | null { return this.taken; }
+
+  /** The keys of the meetings, this one or the next: known from the first `apply`. */
+  view(): VisioView['mic'] { return this.seen; }
 
   during(meeting: boolean) {
     if (meeting === this.wanted) return;
@@ -54,13 +61,14 @@ export class MicKeys {
     this.apply();
   }
 
-  /** The choice of the user has changed. */
+  /** Finds the keys again: a meeting begins or ends, or the user has chosen others. */
   apply() {
     if (this.taken) this.d.keys.unregister(this.taken);
-    this.taken = null;
-    if (!this.wanted) return;
-    const tried = this.d.candidates();
-    this.taken = tried.find(k => { try { return this.d.keys.register(k, () => this.d.press()); } catch { return false; } }) ?? null;
-    this.d.log('visio-mic-keys', { keys: this.taken, tried });
+    const wanted = this.d.candidates(), tried = this.d.cannot ? [] : wanted;
+    const keys = tried.find(k => { try { return this.d.keys.register(k, () => this.d.press()); } catch { return false; } }) ?? null;
+    this.taken = this.wanted ? keys : null;
+    if (keys && !this.taken) this.d.keys.unregister(keys);
+    this.seen = { keys, ...(!keys && wanted.length && { error: this.d.cannot ?? 'Une autre application utilise déjà ce raccourci.' }) };
+    this.d.log('visio-mic-keys', { keys, meeting: this.wanted, tried });
   }
 }

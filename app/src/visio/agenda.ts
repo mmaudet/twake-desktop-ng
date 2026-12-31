@@ -82,7 +82,7 @@ export class Agenda {
       this.said.add(key);
       this.d.remind(m);
     }
-    const shown = JSON.stringify(list);
+    const shown = JSON.stringify([list, new Date(now).toDateString()]); // « Demain » becomes today
     if (shown === this.shown) return;
     this.shown = shown;
     this.d.changed();
@@ -100,3 +100,5 @@ const inWords = (minutes: number) => (minutes < 60 ? `${minutes} min` : `${Math.
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 /** « 14:00 – 15:00 ». */
 export const hours = (m: Pick<Meeting, 'start' | 'end' | 'wholeDay'>) => (m.wholeDay ? 'Toute la journée' : `${clock(m.start)} – ${clock(m.end)}`);
+/** « Demain, 09:00 – 10:00 »: the meetings shown start within a day. */
+export const whenShown = (m: Meeting, now: number) => (m.start >= new Date(now).setHours(24, 0, 0, 0) ? `Demain, ${hours(m).toLowerCase()}` : hours(m));

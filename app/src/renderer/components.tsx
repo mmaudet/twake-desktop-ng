@@ -3,6 +3,7 @@ import React, { useId } from 'react';
 import { Icon, Check, CheckCircle, Cloud, CloudSync, Download, Offline, Online, Warning, WarningCircle, Clock, Info, Pin, Uncloud, Sync } from '@linagora/twake-icons';
 import Button from 'cozy-ui/transpiled/react/Buttons';
 import LinearProgress from 'cozy-ui/transpiled/react/LinearProgress';
+import { acceleratorOf } from '../shared/launcher';
 import type { Banner, FileKind, Row, RowIcon, StatusView, ViewKind } from '../shared/present';
 import { FileIcon } from './fileIcon';
 import { BADGE_COLORS, MARK_GRADIENTS, MARK_SHAPES, MARK_SQUARE, MARK_VIEWBOX } from '../shared/twakeMark';
@@ -107,6 +108,19 @@ export function Empty({ text, icon = true }: { text: string; icon?: boolean }) {
 }
 
 export { CloudSync };
+
+/** Waits for the keys of a global shortcut (preferences). */
+export function ShortcutCapture({ onKeys, onCancel, testid }: { onKeys: (accelerator: string) => void; onCancel: () => void; testid: string }) {
+  return (
+    <div className="sc-capture" tabIndex={0} ref={el => el?.focus()} data-testid={testid} onBlur={onCancel}
+      onKeyDown={e => {
+        e.preventDefault();
+        if (e.key === 'Escape') { onCancel(); return; }
+        const a = acceleratorOf(e.nativeEvent);
+        if (a) onKeys(a);
+      }}>Appuyez sur le raccourci…</div>
+  );
+}
 
 /** Initial of an account in its colour (Q14): chips, activity rows, preferences. */
 export function AccountBadge({ label, color, size = 20 }: { label: string; color: string; size?: number }) {

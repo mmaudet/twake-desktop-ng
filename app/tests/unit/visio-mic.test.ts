@@ -2,14 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import { MicKeys, micCandidates } from '../../src/visio/mic';
 
-function keyboard(othersHave: string[] = [], invalid: string[] = []) {
+function keyboard(othersHave: string[] = [], invalid: string[] = [], cannot?: string) {
   const ours = new Map<string, () => void>(), w = { candidates: ['A', 'B'], pressed: 0 };
   const mic = new MicKeys({
     keys: {
       register: (k: string, f: () => void) => { if (invalid.includes(k)) throw new TypeError('conversion failure'); if (othersHave.includes(k)) return false; ours.set(k, f); return true; },
       unregister: (k: string) => { ours.delete(k); },
     } as Electron.GlobalShortcut,
-    candidates: () => w.candidates, press: () => { w.pressed++; }, log: () => {},
+    candidates: () => w.candidates, cannot, press: () => { w.pressed++; }, log: () => {},
   });
   return Object.assign(w, { mic, ours });
 }
@@ -43,10 +43,21 @@ describe('the keys of the microphone', () => {
     k.mic.apply();
     expect([...k.ours.keys()]).toEqual([]);
   });
-  it('chosen outside a meeting: nothing is taken', () => {
-    const k = keyboard();
+  it('outside a meeting: the next ones are known, but not taken', () => {
+    const k = keyboard(['A']);
     k.mic.apply();
-    expect([...k.ours.keys()]).toEqual([]);
+    expect([k.mic.view(), k.mic.current(), [...k.ours.keys()]]).toEqual([{ keys: 'B' }, null, []]);
+    k.candidates = [];
+    k.mic.apply();
+    expect(k.mic.view()).toEqual({ keys: null });
+  });
+  it('the user is told when another application has them all, and when the system gives none', () => {
+    const k = keyboard(['A', 'B']);
+    k.mic.apply();
+    expect(k.mic.view()).toEqual({ keys: null, error: 'Une autre application utilise déjà ce raccourci.' });
+    const never = keyboard([], [], 'Pas ici.');
+    never.mic.during(true);
+    expect([never.mic.view(), [...never.ours.keys()]]).toEqual([{ keys: null, error: 'Pas ici.' }, []]);
   });
 });
 

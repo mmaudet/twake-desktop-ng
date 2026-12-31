@@ -4,7 +4,7 @@
 // the next meetings of the calendar are announced. Screen and devices: media.ts.
 import type { SpaceHosts } from '../apps/hosts';
 import type { VisioView } from '../shared/ipc';
-import { Agenda, hours, reminderText } from './agenda';
+import { Agenda, reminderText, whenShown } from './agenda';
 import { calendarOf, fetchMeetings } from './calendar';
 import type { Meeting } from './calendar';
 import { MicKeys, TOGGLE_MIC } from './mic';
@@ -15,8 +15,6 @@ import { meetingOf, meetingUrl } from './site';
 
 /** How often the space is asked which site it shows; sooner when it did not answer. */
 const FOLLOW_MS = 60 * 60_000, RETRY_MS = 60_000;
-/** Meetings shown in the views. */
-const SHOWN = 3;
 /** The calendar is read all day long: when it refuses the tokens, it does not have a new one each time. */
 const CALENDAR_TOKEN_MS = 30 * 60_000;
 /** How long the page is given to say whether the user is in a meeting. */
@@ -45,7 +43,7 @@ export interface VisioDeps {
   /** Minutes before a meeting; null: no reminder. */
   lead: () => number | null;
   remind: (text: { title: string; body: string }, join: () => void) => void;
-  mic: Pick<MicKeysDeps, 'keys' | 'candidates'>;
+  mic: Pick<MicKeysDeps, 'keys' | 'candidates' | 'cannot'>;
   /** The keyboard was used for the microphone. */
   micChanged: (mic: Mic) => void;
   /** What the views show of Visio has changed. */
@@ -97,7 +95,10 @@ export class Visio {
     const answered = await this.d.askSpace().catch(() => false);
     await this.signin.start();
     if (!this.running) return;
-    if (this.site()) this.agenda.start(); else this.agenda.stop();
+    if (this.site()) {
+      this.agenda.start();
+      if (!this.micKeys.current()) this.micKeys.apply();
+    } else this.agenda.stop();
     this.next = setTimeout(() => void this.follow(), answered ? FOLLOW_MS : RETRY_MS);
     this.next.unref();
   }
@@ -255,8 +256,8 @@ export class Visio {
   view(): VisioView | undefined {
     if (!this.site()) return undefined;
     return {
-      signin: this.signin.state(),
-      meetings: this.agenda.list()?.slice(0, SHOWN).map(m => ({ id: m.id, title: m.title || 'Réunion', hours: hours(m), started: !m.wholeDay && m.start <= this.now(), url: m.url })) ?? null,
+      signin: this.signin.state(), mic: this.micKeys.view(),
+      meetings: this.agenda.list()?.map(m => ({ id: m.id, title: m.title || 'Réunion', start: m.start, hours: whenShown(m, this.now()), url: m.url })) ?? null,
     };
   }
 }

@@ -13,6 +13,7 @@ import type { ActivityEntry, Conflict, FilesQueryEntry, MethodName, SearchHit, S
 import { hitsOfServerSearch } from '../shared/remote-search';
 import { IPC } from '../shared/ipc';
 import type { AccountConfig, AccountView, AppsList, Bounds, PrefsTab, RpcReply, TwakeApp, UiAction, UiConfig, UiState, ViewName, WizardEvent, WizardStage } from '../shared/ipc';
+import { nextMeetings } from '../shared/meetings';
 import { deviceName, driveMoveNotice, statusView } from '../shared/present';
 import { buildLinuxMenu, buildPanelContextMenu, mostImportant, tooltip } from '../shared/trayMenu';
 import type { TrayAction, TrayItem } from '../shared/trayMenu';
@@ -425,6 +426,7 @@ function trayInput() {
   return {
     status: p?.hub.status ?? null, connected: p?.hub.connected ?? false, activity: p?.hub.activity ?? [], onboarding: !p,
     accounts: multi() ? accountList().map(r => ({ id: r.id, label: r.config.label, folder: path.basename(r.config.mountPoint), status: r.hub.status, connected: r.hub.connected, activity: r.hub.activity })) : undefined,
+    meetings: nextMeetings(accountList().map(r => ({ id: r.id, label: r.config.label, visio: r.visio?.view() }))),
   };
 }
 
@@ -432,7 +434,7 @@ function toElectronMenu(items: TrayItem[]): MenuItemConstructorOptions[] {
   return items.map(i => i.separator ? { type: 'separator' as const } : {
     label: i.label, enabled: i.enabled ?? true,
     submenu: i.submenu ? toElectronMenu(i.submenu) : undefined,
-    click: i.action ? () => void trayAction(i.action!, i.account) : undefined,
+    click: i.action ? () => void trayAction(i.action!, i.account, i.url) : undefined,
   });
 }
 
@@ -476,7 +478,7 @@ function togglePanel() {
   openView('panel');
 }
 
-async function trayAction(a: TrayAction, account?: string) {
+async function trayAction(a: TrayAction, account?: string, url = '') {
   log('tray-action', { action: a, ...(account ? { account } : {}) });
   const r = account ? runtimes.get(account) : undefined;
   const call = (x: AccountRuntime | undefined, m: 'pause' | 'resume') => Promise.all((x ? [x] : accountList()).map(y => y.client.call(m).catch(e => log('rpc-error', { method: m, account: y.id, error: String(e) }))));
@@ -494,6 +496,7 @@ async function trayAction(a: TrayAction, account?: string) {
     case 'panel': return openView('panel');
     case 'wizard': return openView('wizard');
     case 'add-account': return addAccount();
+    case 'join-meeting': return uiAction({ type: 'join-meeting', url, account });
     case 'restart-service': return restartService(r);
     case 'quit': return app.quit();
   }
@@ -1177,7 +1180,7 @@ app.whenReady().then(async () => {
     (globalThis as Record<string, unknown>).__tdesk = {
       openView: (v: ViewName, args?: Record<string, string>) => { openView(v, args); return true; },
       trayMenu: () => lastMenu,
-      trayAction: (a: TrayAction, account?: string) => trayAction(a, account),
+      trayAction,
       mock: (method: string, params?: Record<string, unknown>, account?: string) => byId(account)?.mockHandle(method, params),
       state: (account?: string) => uiState(account ? { account } : {}),
       // Several accounts (ADR 034): ids in order, their views, the last account menu shown (and choosing in it).

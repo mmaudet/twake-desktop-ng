@@ -4,7 +4,7 @@ import type { Conflict, MethodName, ParamsOf, ResultOf, ServiceEvent, SyncStatus
 // 'main': the main window ("Synchronisation et activité": state, shortcuts, Twake apps, activity), always reopenable.
 // 'launcher': the launcher of the global shortcut (frameless, created hidden at start, src/main/launcher.ts).
 export type ViewName = 'main' | 'wizard' | 'panel' | 'activity' | 'preferences' | 'conflict' | 'launcher';
-export type PrefsTab = 'offline' | 'cache' | 'net' | 'account' | 'launcher' | 'index' | 'adv';
+export type PrefsTab = 'offline' | 'cache' | 'net' | 'account' | 'launcher' | 'index' | 'visio' | 'adv';
 
 export interface Account {
   url: string;
@@ -49,8 +49,10 @@ export interface AccountView {
 export interface VisioView {
   /** `unsupported`: its site signs in by itself, in its window; its calendar cannot be read. */
   signin: 'unknown' | 'signed-out' | 'signed-in' | 'unsupported';
+  /** The keys that turn the microphone off and on during a meeting; `error`: why there are none, when the user wants some. */
+  mic: { keys: string | null; error?: string };
   /** The next meetings of the calendar, soonest first; null: not known. */
-  meetings: { id: string; title: string; hours: string; started: boolean; url: string }[] | null;
+  meetings: { id: string; title: string; start: number; hours: string; url: string }[] | null;
 }
 
 export interface UiConfig {

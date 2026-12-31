@@ -190,7 +190,7 @@ describe('meetings', () => {
     const c = computer();
     c.calendar = [event(3, `${SITE}/abc-defg-hij`), event(-10, 'https://teams.microsoft.com/l/meetup-join/1', '')];
     await c.started();
-    expect(c.v.view()!.meetings!.map(m => [m.title, m.started])).toEqual([['Réunion', true], ['Comité', false]]);
+    expect(c.v.view()!.meetings!.map(m => [m.title, m.start])).toEqual([['Réunion', NOW - 10 * 60_000], ['Comité', NOW + 3 * 60_000]]);
     expect(c.reminders.map(r => r.text.title)).toEqual(['Comité']);
     c.reminders[0].join();
     await vi.waitFor(() => expect(c.opened).toEqual(['https://alice-visio.example.org/#/bridge/abc-defg-hij']));
@@ -214,14 +214,14 @@ describe('meetings', () => {
     const c = computer();
     for (const n of [1, 2, 3]) c.refusedTokens.add(`access-${n}`);
     await c.started();
-    expect([c.v.view(), await c.v.signin.token()]).toEqual([{ signin: 'signed-in', meetings: null }, 'access-1']);
+    expect([c.v.view(), await c.v.signin.token()]).toMatchObject([{ signin: 'signed-in', meetings: null }, 'access-1']);
   });
   it('are not known while the user is signed out, and are read as soon as they sign in', async () => {
     const c = computer();
     c.known = false;
     c.calendar = [event(60, `${SITE}/abc-defg-hij`)];
     await c.started('signed-out');
-    expect(c.v.view()).toEqual({ signin: 'signed-out', meetings: null });
+    expect(c.v.view()).toMatchObject({ signin: 'signed-out', meetings: null });
     await c.v.signInFromViews();
     await vi.waitFor(() => expect(c.v.view()).toMatchObject({ signin: 'signed-in', meetings: [{ title: 'Comité' }] }));
   });
@@ -280,6 +280,7 @@ describe('the window', () => {
   it('the keys of the microphone are taken while it shows a meeting', async () => {
     const c = computer();
     await c.started();
+    await vi.waitFor(() => expect(c.v.view()!.mic).toEqual({ keys: 'K' })); // known before the first one
     c.goTo(`${SITE}/`);
     expect(c.keys.size).toBe(0);
     c.goTo(`${SITE}/aaa-aaaa-aaa`);

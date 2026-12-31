@@ -1,6 +1,6 @@
 // The next meetings while the app runs: when the calendar is read again, and when the user is reminded.
 import { describe, expect, it } from 'vitest';
-import { Agenda, hours, reminderText } from '../../src/visio/agenda';
+import { Agenda, hours, reminderText, whenShown } from '../../src/visio/agenda';
 import type { Meeting } from '../../src/visio/calendar';
 
 const MIN = 60_000;
@@ -111,6 +111,22 @@ describe('the calendar', () => {
     await d.to(110); // over for more than an hour
     expect([d.changes, d.a.list()]).toEqual([2, []]);
   });
+  it('the views are told that « Demain » is now today', async () => {
+    const d = day({ calendar: [meeting('one', 14 * 60)] });
+    await d.to(11 * 60);
+    expect(d.changes).toBe(1);
+    await d.to(12 * 60 + 1);
+    expect(d.changes).toBe(2);
+  });
+});
+
+describe('when a meeting is', () => {
+  it.each([
+    ['today', meeting('x', 60), '13:00 – 13:30'],
+    ['tomorrow', meeting('x', 20 * 60), 'Demain, 08:00 – 08:30'],
+    ['begun yesterday, not over', meeting('x', -13 * 60), '23:00 – 23:30'],
+    ['tomorrow, all day long', meeting('x', 12 * 60, { wholeDay: true }), 'Demain, toute la journée'],
+  ])('%s', (_, m, text) => { expect(whenShown(m, NOON)).toBe(text); });
 });
 
 describe('what a reminder says', () => {

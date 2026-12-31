@@ -3,6 +3,7 @@ import { dialog, globalShortcut, nativeImage, net, safeStorage, session, shell, 
 import path from 'node:path';
 import { spaceHosts } from '../apps/hosts';
 import type { UiConfig } from '../shared/ipc';
+import { isWayland } from '../shared/launcher';
 import { Visio } from '../visio';
 import { shareMedia } from '../visio/media';
 import { micCandidates } from '../visio/mic';
@@ -79,6 +80,8 @@ export function visioOf(r: AccountRuntime, h: VisioHost): Visio {
     remind: (text, join) => { notify({ ...text, title: h.named(text.title), icon, actions: [{ type: 'button', text: 'Rejoindre' }] }, { click: join, action: join }); },
     mic: {
       keys: globalShortcut,
+      cannot: isWayland({ platform: process.platform, sessionType: process.env.XDG_SESSION_TYPE, waylandDisplay: !!process.env.WAYLAND_DISPLAY })
+        ? 'Sous Wayland, une application ne peut pas capter un raccourci hors de ses fenêtres. Dans celle de la réunion, Ctrl D coupe le micro.' : undefined,
       candidates: () => { const chosen = h.config().visioMicShortcut; return chosen === null ? [] : micCandidates(process.platform, chosen, process.env.XDG_CURRENT_DESKTOP); },
     },
     // In front, the window shows it.
