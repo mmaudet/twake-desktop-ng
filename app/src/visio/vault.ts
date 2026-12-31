@@ -30,6 +30,6 @@ export function fileVault(file: string, safe: Safe): Vault {
       await fs.promises.writeFile(`${file}.new`, encrypted, { mode: 0o600 });
       await fs.promises.rename(`${file}.new`, file);
     }),
-    clear: () => inTurn(() => fs.promises.rm(file, { force: true })),
+    clear: () => inTurn(async () => { for (const f of [file, `${file}.new`]) await fs.promises.rm(f, { force: true }); }),
   };
 }

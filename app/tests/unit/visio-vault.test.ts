@@ -36,6 +36,13 @@ describe('the vault of Visio', () => {
     await v.clear();
     expect(await v.load()).toBeNull();
   });
+  it('emptied after a writing that was cut short: nothing of it stays', async () => {
+    const v = fileVault(file, safe());
+    await v.save(KEPT);
+    fs.writeFileSync(`${file}.new`, 'half');
+    await v.clear();
+    expect(fs.readdirSync(path.dirname(file))).toEqual([]);
+  });
   it('emptied while it is being written: nothing comes back', async () => {
     const v = fileVault(file, safe()), saved = v.save(KEPT);
     await v.clear();
