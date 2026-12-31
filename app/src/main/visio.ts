@@ -1,5 +1,5 @@
 // Visio of an account in the app (ADR 039): gives to src/visio the session of its windows, the system and the user.
-import { dialog, globalShortcut, nativeImage, net, safeStorage, session, shell, systemPreferences } from 'electron';
+import { desktopCapturer, dialog, globalShortcut, nativeImage, net, safeStorage, session, shell, systemPreferences } from 'electron';
 import path from 'node:path';
 import { spaceHosts } from '../apps/hosts';
 import type { UiConfig } from '../shared/ipc';
@@ -9,7 +9,7 @@ import { shareMedia } from '../visio/media';
 import { micCandidates } from '../visio/mic';
 import { VISIO } from '../visio/site';
 import { fileVault } from '../visio/vault';
-import { showMic, showPassage } from '../visio/window';
+import { showMic, showPassage, showPicker } from '../visio/window';
 import type { AccountRuntime } from './account-runtime';
 import { iconPng } from './icons';
 import { notify } from './notify';
@@ -37,6 +37,7 @@ function redirect(ses: Electron.Session, url: string): Promise<string | null> {
   });
 }
 
+const WAYLAND = isWayland({ platform: process.platform, sessionType: process.env.XDG_SESSION_TYPE, waylandDisplay: !!process.env.WAYLAND_DISPLAY });
 const DEVICES = { camera: { name: 'la caméra', pane: 'Privacy_Camera' }, microphone: { name: 'le micro', pane: 'Privacy_Microphone' } };
 
 export function visioOf(r: AccountRuntime, h: VisioHost): Visio {
@@ -50,7 +51,11 @@ export function visioOf(r: AccountRuntime, h: VisioHost): Visio {
   shareMedia(ses, {
     site: () => r.meetSite(),
     systemPicker: macos && !h.test,
-    choose: async () => null,
+    choose: async ({ sound }) => {
+      const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 288, height: 180 } });
+      if (WAYLAND) return sources[0] ? { video: sources[0] } : null; // the desktop has just asked the user by itself
+      return showPicker(sources, { parent: window()?.base, icon, sound: sound && process.platform === 'win32' });
+    },
     ...(macos && !h.test && {
       askForDevice: d => systemPreferences.askForMediaAccess(d),
       refused: ([first, ...others]) => {
@@ -80,8 +85,7 @@ export function visioOf(r: AccountRuntime, h: VisioHost): Visio {
     remind: (text, join) => { notify({ ...text, title: h.named(text.title), icon, actions: [{ type: 'button', text: 'Rejoindre' }] }, { click: join, action: join }); },
     mic: {
       keys: globalShortcut,
-      cannot: isWayland({ platform: process.platform, sessionType: process.env.XDG_SESSION_TYPE, waylandDisplay: !!process.env.WAYLAND_DISPLAY })
-        ? 'Sous Wayland, une application ne peut pas capter un raccourci hors de ses fenêtres. Dans celle de la réunion, Ctrl D coupe le micro.' : undefined,
+      cannot: WAYLAND ? 'Sous Wayland, une application ne peut pas capter un raccourci hors de ses fenêtres. Dans celle de la réunion, Ctrl D coupe le micro.' : undefined,
       candidates: () => { const chosen = h.config().visioMicShortcut; return chosen === null ? [] : micCandidates(process.platform, chosen, process.env.XDG_CURRENT_DESKTOP); },
     },
     // In front, the window shows it.

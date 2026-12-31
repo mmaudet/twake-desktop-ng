@@ -1,7 +1,8 @@
-// The windows that Visio needs beside its own (ADR 039): the sign-in page of the organisation, and the sign that says what
-// became of the microphone.
+// The windows that Visio needs beside its own (ADR 039): the sign-in page of the organisation, the choice of what to show
+// in a meeting (Linux, Windows), and the sign that says what became of the microphone.
 import { BrowserWindow, dialog, screen } from 'electron';
 import type { Mic } from './mic';
+import { choiceOf, pickerPage } from './picker';
 import { isReturn } from './signin';
 import type { Passage } from './signin';
 
@@ -42,6 +43,28 @@ export function showPassage(p: Passage, o: PassageOptions): Promise<boolean> {
   });
   load();
   return new Promise(resolve => { w.once('closed', () => resolve(done)); });
+}
+
+/** The user chooses a screen or a window; null: they do not share anything. */
+export function showPicker(sources: Electron.DesktopCapturerSource[], o: { parent?: Electron.BaseWindow; icon?: Electron.NativeImage; sound: boolean }): Promise<Electron.Streams | null> {
+  const w = new BrowserWindow({
+    width: 780, height: 580, parent: o.parent, modal: !!o.parent, title: 'Partager l\'écran', icon: o.icon, autoHideMenuBar: true, minimizable: false, backgroundColor: '#ffffff', show: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  w.setMenu(null);
+  let chosen: Electron.Streams | null = null;
+  w.webContents.on('will-navigate', e => {
+    e.preventDefault();
+    const choice = choiceOf(e.url), video = sources.find(s => s.id === choice?.id);
+    if (video) chosen = { video, ...(choice!.sound && { audio: 'loopback' }) };
+    w.close();
+  });
+  w.webContents.on('before-input-event', (_e, key) => { if (key.type === 'keyDown' && key.key === 'Escape') w.close(); });
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.once('ready-to-show', () => w.show());
+  const page = pickerPage(sources.map(s => ({ id: s.id, name: s.name, image: `data:image/jpeg;base64,${s.thumbnail.toJPEG(75).toString('base64')}` })), o.sound);
+  void w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`).catch(() => { /* closed meanwhile */ });
+  return new Promise(resolve => { w.once('closed', () => resolve(chosen)); });
 }
 
 const SIGNS = { on: 'Micro activé', off: 'Micro coupé', same: 'Micro inchangé : ouvrez la réunion' };
