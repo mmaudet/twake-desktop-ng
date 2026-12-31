@@ -23,10 +23,11 @@ const AHEAD = 24 * HOUR;
 /** The sites whose calendar does not have the usual name. */
 const CALENDARS: Record<string, string> = { 'meet.linagora.com': 'twcalendar' };
 
-/** The calendar server of an organisation, next to its Meet site: `meet.example.org` → `tcalendar-side-service.example.org`. */
-export function calendarOf(site: string): string {
-  const { host } = new URL(site);
-  return `https://${CALENDARS[host] ?? 'tcalendar-side-service'}.${host.split('.').slice(1).join('.')}`;
+/** The calendar server of an organisation, next to its Meet site: `meet.example.org` → `tcalendar-side-service.example.org`.
+ *  Null for a site that is alone at the root of its domain: what would be next to it belongs to anybody. */
+export function calendarOf(site: string): string | null {
+  const { host } = new URL(site), domain = host.split('.').slice(1);
+  return domain.length < 2 ? null : `https://${CALENDARS[host] ?? 'tcalendar-side-service'}.${domain.join('.')}`;
 }
 
 // ---------------------------------------------------------------- iCalendar (RFC 5545)

@@ -215,6 +215,14 @@ describe('meetings', () => {
     c.v.join('https://teams.microsoft.com/l/meetup-join/1');
     expect([c.opened, c.browser]).toEqual([[], ['https://teams.microsoft.com/l/meetup-join/1']]);
   });
+  it('are not looked for next to a site that is alone at the root of its domain', async () => {
+    const c = computer();
+    await c.started();
+    expect(c.v.agenda.list()).toEqual([]);
+    c.site = 'https://example.org';
+    await c.v.agenda.refresh();
+    expect(c.v.agenda.list()).toBeNull();
+  });
   it('the calendar refuses the token: it is asked again with another', async () => {
     const c = computer();
     c.refusedTokens.add('access-1');

@@ -179,10 +179,10 @@ export class Visio {
 
   // ------------------------------------------------------------ meetings
   private async meetings(known: Meeting[]): Promise<Meeting[] | null> {
-    const site = this.site();
-    if (!site || this.signin.state() !== 'signed-in') return null;
+    const site = this.site(), calendar = site && calendarOf(site);
+    if (!calendar || this.signin.state() !== 'signed-in') return null;
     const ask = async (p: string, init: RequestInit = {}): Promise<Response> => {
-      const go = (token: string) => this.d.fetch(`${calendarOf(site)}${p}`, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20_000) });
+      const go = (token: string) => this.d.fetch(`${calendar}${p}`, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20_000) });
       const token = await this.signin.token();
       if (!token) throw new Error('no token');
       const r = await go(token), other = r.status === 401 ? await this.signin.another(token, CALENDAR_TOKEN_MS) : null;

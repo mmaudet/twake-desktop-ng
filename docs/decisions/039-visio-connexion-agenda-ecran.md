@@ -54,7 +54,8 @@ le 2026-12-31 sur meet.linagora.com et son agenda, avec un compte d'essai.
 - **Il va aussi au serveur d'agenda, dont l'adresse est déduite de celle du site** (`meet.example.org` →
   `tcalendar-side-service.example.org`, comme sur le téléphone). Si d'autres que l'organisation peuvent créer des noms
   sous le même domaine, l'un d'eux pourrait prendre celui-là et recevoir le jeton. Le site devrait publier cette adresse,
-  comme il publie la connexion (question Q2).
+  comme il publie la connexion (question Q2). Un site à la racine de son domaine (`https://example.org`) n'a pas
+  d'agenda : l'adresse déduite serait à n'importe qui (`tcalendar-side-service.org`).
 - **Retirer le compte** efface ce fichier et révoque le jeton sur le serveur, y compris celui qu'un renouvellement en
   cours allait rapporter. Personne n'est reconnecté ensuite, même si la fenêtre Visio le demande avant de se fermer.
   Vérifié le 2026-12-31 : le jeton de renouvellement est refusé aussitôt, et Meet refuse le dernier jeton d'accès.

@@ -93,6 +93,9 @@ it.each([
   ['https://meet.example.org', 'https://tcalendar-side-service.example.org'],
   ['https://meet.example.org:8443', 'https://tcalendar-side-service.example.org:8443'],
   ['https://meet.linagora.com', 'https://twcalendar.linagora.com'],
+  // tcalendar-side-service.org would be somebody else's, and would be given the token of the user.
+  ['https://example.org', null],
+  ['https://localhost:8443', null],
 ])('the calendar next to %s', (site, calendar) => {
   expect(calendarOf(site)).toBe(calendar);
 });
