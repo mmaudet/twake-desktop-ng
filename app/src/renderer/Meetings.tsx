@@ -1,4 +1,4 @@
-// « Prochaines réunions » (Visio, ADR 039), in the panel and in the main window: those of the account shown, or of all
+// « Prochaines réunions » (Visio, ADR 040), in the panel and in the main window: those of the account shown, or of all
 // the accounts. The main window also offers to sign in, which the calendar needs.
 import React from 'react';
 import { Icon, Videos } from '@linagora/twake-icons';

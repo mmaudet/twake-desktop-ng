@@ -24,7 +24,7 @@
 //    replaced, once a minute at most, by the application address with a new code. The code is never logged nor kept.
 //  - Signing out (P47): the web session is ended on the server from a Twake page (its application token), then the
 //    partition and the copies are emptied.
-//  - Visio (ADR 039, src/visio): the requests to its Meet site go with the token of the user, which the pages never see;
+//  - Visio (ADR 040, src/visio): the requests to its Meet site go with the token of the user, which the pages never see;
 //    the links of its meetings, clicked in any application, open in its window.
 import { BaseWindow, BrowserWindow, clipboard, dialog, Menu, nativeImage, net, session, WebContentsView } from 'electron';
 import { Readable } from 'node:stream';
@@ -103,7 +103,7 @@ export interface AppWindowsDeps {
   accountBand?: () => AccountBandInfo | null;
   /** « Autre compte » of the band: the same application in another account. */
   switchAccount?: (slug: string, accountId: string) => void;
-  /** Visio of the account (ADR 039). */
+  /** Visio of the account (ADR 040). */
   visio?: Pick<Visio, 'answer' | 'send' | 'openLink' | 'opened'>;
   icon?: Electron.NativeImage;
   /** Icon of the application (src/main/app-icons.ts), shown instead of `icon` once ready; null: none on the space. */

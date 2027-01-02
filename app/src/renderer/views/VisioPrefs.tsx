@@ -1,4 +1,4 @@
-// Preferences › Visio (ADR 039): signing in, for the account shown; reminders of the meetings and keys of the microphone,
+// Preferences › Visio (ADR 040): signing in, for the account shown; reminders of the meetings and keys of the microphone,
 // for all of them.
 import React, { useState } from 'react';
 import Button from 'cozy-ui/transpiled/react/Buttons';

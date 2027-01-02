@@ -1,4 +1,4 @@
-// The next meetings of the user (ADR 039): the events of their calendar that have a link, read with the token of Visio
+// The next meetings of the user (ADR 040): the events of their calendar that have a link, read with the token of Visio
 // from Twake Calendar, a CalDAV server behind its side service. Same rules as Twake Visio, the application for phones, but
 // for the meetings that are over: it shows them for an hour more. Nothing of a calendar is logged nor kept on the disk.
 

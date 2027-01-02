@@ -1,4 +1,4 @@
-// Camera, microphone and screen of the user, for the pages of the application windows (ADR 039). Electron gives the
+// Camera, microphone and screen of the user, for the pages of the application windows (ADR 040). Electron gives the
 // first two to any page that asks: Chromium only lets the application itself, and the frames it names, do so. It
 // refuses the screen, and the page says nothing of it, until somebody answers here.
 import { originOf } from './site';

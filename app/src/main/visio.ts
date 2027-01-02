@@ -1,4 +1,4 @@
-// Visio of an account in the app (ADR 039): gives to src/visio the session of its windows, the system and the user.
+// Visio of an account in the app (ADR 040): gives to src/visio the session of its windows, the system and the user.
 import { desktopCapturer, dialog, globalShortcut, nativeImage, net, safeStorage, session, shell, systemPreferences } from 'electron';
 import path from 'node:path';
 import { spaceHosts } from '../apps/hosts';

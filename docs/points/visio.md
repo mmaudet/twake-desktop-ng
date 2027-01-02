@@ -5,7 +5,7 @@ _Fichier de décisions entre Ben et la session du chantier « visio » (créé l
 ## Objet du chantier
 
 - Faire de Visio une application de bureau complète dans Twake Desktop NG : entrer en réunion à son nom, montrer son écran avec le son, ouvrir les liens de réunion, couper son micro au clavier, être averti de ses prochaines réunions. Le Mac d'abord, Windows et Linux ensuite.
-- Spécification : `specs/visio.md`. Conception : `decisions/039-visio-connexion-agenda-ecran.md` (proposée).
+- Spécification : `specs/visio.md`. Conception : `decisions/040-visio-connexion-agenda-ecran.md` (proposée).
 
 ## État
 
@@ -24,7 +24,7 @@ _Fichier de décisions entre Ben et la session du chantier « visio » (créé l
 
 ## Connexion et sécurité
 
-- **Q2** `🟠 à répondre` — **Le client de connexion.** Le site Meet et l'agenda ne connaissent pas le jeton de l'appareil : il faut celui de la page de connexion de l'organisation. Je reprends le client public des applications Twake Visio pour téléphone (`twake-visio`, retour `twakevisio://callback`), déjà enregistré chez LINAGORA. On garde ce client, ou on en demande un propre à Twake Desktop NG ? Et l'adresse du serveur d'agenda, qui reçoit ce jeton, est déduite de celle du site, comme sur le téléphone (ADR 039, « Sécurité ») : on s'en contente ?
+- **Q2** `🟠 à répondre` — **Le client de connexion.** Le site Meet et l'agenda ne connaissent pas le jeton de l'appareil : il faut celui de la page de connexion de l'organisation. Je reprends le client public des applications Twake Visio pour téléphone (`twake-visio`, retour `twakevisio://callback`), déjà enregistré chez LINAGORA. On garde ce client, ou on en demande un propre à Twake Desktop NG ? Et l'adresse du serveur d'agenda, qui reçoit ce jeton, est déduite de celle du site, comme sur le téléphone (ADR 040, « Sécurité ») : on s'en contente ?
   - *Recommandation* : garder `twake-visio`. Rien à demander aux organisations qui ont déjà l'application de téléphone, et l'adresse de retour ne sort jamais de l'application. Un client à part permettrait de couper l'un sans l'autre ; il se changerait plus tard à un seul endroit. Pour l'agenda, s'en contenter tant que le domaine n'appartient qu'à l'organisation, et demander que le site Meet publie son adresse.
   - <u>**Réponse**</u> :
 - **Q3** `🟠 à répondre` — **Où ranger ce second jeton.** L'ADR 015 veut un seul compte dans le coffre du système, écrit par `twake-sync`, et écarte `safeStorage`. Ce jeton ne sert qu'à l'application : je l'ai mis dans un fichier du compte, chiffré par `safeStorage`, sans toucher au Rust ni au schéma commun. D'accord pour cet écart ?

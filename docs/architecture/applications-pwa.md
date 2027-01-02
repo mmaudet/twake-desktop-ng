@@ -976,7 +976,7 @@ Limites : un partage reçu **pendant** la coupure n'apparaît qu'au retour du r�
 liens de partage publics (`/permissions/doctype/io.cozy.files/shared-by-link`) : copie gardée en ligne, comme avant ;
 `twake-vfs` (Windows) : à ajouter (voir `core/README.md`).
 
-## 9 septies. Visio : plus qu'une fenêtre (2026-12-31, ADR 039 proposé)
+## 9 septies. Visio : plus qu'une fenêtre (2026-12-31, ADR 040 proposé)
 
 L'application Visio d'un espace affiche le site Meet de l'organisation dans un cadre. Son module (`app/src/visio/`,
 attaché par `app/src/main/visio.ts`) se branche sur les fenêtres des applications en quatre points (`AppWindowsDeps.visio`) :

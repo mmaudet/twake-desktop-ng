@@ -85,7 +85,7 @@ export class AccountRuntime {
   readonly appsListFile: string;
   /** The account's Twake application windows (own session partition, ADR 034). */
   appWindows?: AppWindows;
-  /** Its meetings (ADR 039). */
+  /** Its meetings (ADR 040). */
   visio?: Visio;
   /** In-memory copy of the stored token for the office editor, which reads the account synchronously. */
   officeToken: { instance: string; accessToken: string } | null = null;

@@ -1,4 +1,4 @@
-// What to show in a meeting, on Linux and Windows (ADR 039): the page where the user chooses a screen or a window. macOS
+// What to show in a meeting, on Linux and Windows (ADR 040): the page where the user chooses a screen or a window. macOS
 // has its own panel. A form without a script: the titles of the windows come from other applications.
 
 /** A screen or a window, with its miniature (address of an image). */

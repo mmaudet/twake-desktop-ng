@@ -1,4 +1,4 @@
-// The next meetings of the accounts (ADR 039), as the menu of the icon and the windows show them.
+// The next meetings of the accounts (ADR 040), as the menu of the icon and the windows show them.
 import type { AccountView, VisioView } from './ipc';
 
 /** `label`: that of its account, when there are several. */

@@ -61,7 +61,7 @@ export interface TrayInput {
   now?: number;
   /** Every account, when there are several (ADR 034): one block per account in the menu. */
   accounts?: TrayAccount[];
-  /** The next meetings of the accounts that have Visio (ADR 039). */
+  /** The next meetings of the accounts that have Visio (ADR 040). */
   meetings?: NextMeeting[];
 }
 

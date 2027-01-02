@@ -1,4 +1,4 @@
-// Signing in to Visio (ADR 039). The token of the device (ADR 015) opens the Twake space, not the Meet site it shows nor
+// Signing in to Visio (ADR 040). The token of the device (ADR 015) opens the Twake space, not the Meet site it shows nor
 // the calendar of the organisation: these take the tokens of its sign-in page (OpenID Connect, public client, PKCE). The
 // user has already been there to open their space: the page usually knows them, and gives a token without showing
 // anything. What renews it is kept in the vault, as the token of the device is; the token itself only in memory. None of

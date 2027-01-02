@@ -1,4 +1,4 @@
-// The next meetings, read again while the app runs, and their reminders (ADR 039). Everything is decided from the time of
+// The next meetings, read again while the app runs, and their reminders (ADR 040). Everything is decided from the time of
 // the day and not from timers: a computer that slept says what it missed as soon as it wakes.
 import { clock, formatDuration } from '../shared/present';
 import { upcoming } from './calendar';

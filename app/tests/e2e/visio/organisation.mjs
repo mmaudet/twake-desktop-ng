@@ -1,4 +1,4 @@
-// An organisation that has Visio, simulated (ADR 039): a Twake space whose Visio application shows a Meet site in a frame,
+// An organisation that has Visio, simulated (ADR 040): a Twake space whose Visio application shows a Meet site in a frame,
 // the sign-in page of the organisation (OpenID Connect) and its calendar server. One https server on this computer tells
 // them apart by their names. Each one does what the real ones were seen to do, and no more; `seen` keeps what they were
 // asked, for the tests.

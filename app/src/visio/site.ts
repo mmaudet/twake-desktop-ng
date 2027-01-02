@@ -1,4 +1,4 @@
-// Meetings of a Twake space (ADR 039): its Visio application shows the Meet site of the organisation in a frame
+// Meetings of a Twake space (ADR 040): its Visio application shows the Meet site of the organisation in a frame
 // (cozy-lasuite-visio). The address of that site is a flag of the space. Pure functions, unit-tested
 // (tests/unit/visio-site.test.ts).
 import { appUrl } from '../apps/hosts';

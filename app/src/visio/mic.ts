@@ -1,4 +1,4 @@
-// The microphone from the keyboard, whatever application is in front (ADR 039): while the user is in a meeting, a global
+// The microphone from the keyboard, whatever application is in front (ADR 040): while the user is in a meeting, a global
 // shortcut presses the site's own one (Ctrl+D) in its page. The page stays the only one to decide: an organiser may have
 // closed the microphones, the user may be waiting to be let in…
 import type { VisioView } from '../shared/ipc';

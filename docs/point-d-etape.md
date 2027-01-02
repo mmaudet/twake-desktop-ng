@@ -11,7 +11,7 @@ _Chaque chantier a son propre fichier de décisions dans `docs/points/` (procéd
 - `points/robustesse.md` — robustesse de la synchro : manques du catalogue des tests, tests aléatoires dirigés par un modèle, exécutions courte et nocturne ; ouvert le 2026-12-24.
 - `points/service-commun.md` — moteur et API locale du service Linux dans une bibliothèque, pour servir aussi au service macOS ; ouvert le 2026-12-24 ; Q1 répondue le 2026-12-30.
 - `points/macos.md` — version macOS (lot 10, `guides/portage-macos.md`) ; ouvert le 2026-12-24 ; conception acceptée le 2026-12-30 (ADR 037), première version essayée sur un Mac, pas encore fusionnée ; Q1-Q6 répondues le 2026-12-30.
-- `points/visio.md` — Visio : connexion au site Meet, partage d'écran, micro au clavier, prochaines réunions et rappels (`specs/visio.md`, ADR 039 proposé) ; ouvert le 2026-12-31 ; écrit et essayé, pas encore proposé ; 8 questions ouvertes (Q1-Q8).
+- `points/visio.md` — Visio : connexion au site Meet, partage d'écran, micro au clavier, prochaines réunions et rappels (`specs/visio.md`, ADR 040 proposé) ; ouvert le 2026-12-31 ; écrit et essayé, pas encore proposé ; 9 questions ouvertes (Q1-Q9).
 - `points/zone-blanche-editeur-oo.md` — bande blanche vide sous la barre de titre de l'éditeur Office (bandeau masqué qui gardait sa hauteur) ; ouvert le 2026-12-30.
 - `points/single-instance.md` — une seule instance du client desktop sous Linux (deux exemplaires vus sur la VM Ubuntu) : verrou d'Electron remplacé par le nôtre (ADR 039) ; ouvert le 2026-12-30 ; Q1 appliquée, PR #57.
 

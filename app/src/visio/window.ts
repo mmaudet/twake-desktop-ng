@@ -1,4 +1,4 @@
-// The windows that Visio needs beside its own (ADR 039): the sign-in page of the organisation, the choice of what to show
+// The windows that Visio needs beside its own (ADR 040): the sign-in page of the organisation, the choice of what to show
 // in a meeting (Linux, Windows), and the sign that says what became of the microphone.
 import { BrowserWindow, dialog, screen } from 'electron';
 import type { Mic } from './mic';

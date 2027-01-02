@@ -45,7 +45,7 @@ export interface AccountView {
   visio?: VisioView;
 }
 
-/** Visio of an account (ADR 039). */
+/** Visio of an account (ADR 040). */
 export interface VisioView {
   /** `unsupported`: its site signs in by itself, in its window; its calendar cannot be read. */
   signin: 'unknown' | 'signed-out' | 'signed-in' | 'unsupported';
@@ -79,7 +79,7 @@ export interface UiConfig {
   /** Launcher shortcut (Electron accelerator); '' = default of the OS (src/shared/launcher.ts). */
   launcherShortcut: string;
   launcherEnabled: boolean;
-  /** Visio (ADR 039): minutes between a reminder and its meeting, null: no reminder; keys of the microphone during a
+  /** Visio (ADR 040): minutes between a reminder and its meeting, null: no reminder; keys of the microphone during a
    *  meeting ('': those of the OS, null: none). */
   visioReminder: number | null;
   visioMicShortcut: string | null;
@@ -135,7 +135,7 @@ export type UiAction = (
   | { type: 'open-path'; path: string } | { type: 'open-url'; url: string } | { type: 'logout' } | { type: 'quit' }
   | { type: 'open-main' } | { type: 'open-home' } | { type: 'open-app'; slug: string }
   | { type: 'open-launcher'; source?: 'main' | 'panel' } | { type: 'reauthorize' }
-  // Visio (ADR 039): a meeting of the calendar, and the sign-in that the calendar needs.
+  // Visio (ADR 040): a meeting of the calendar, and the sign-in that the calendar needs.
   | { type: 'join-meeting'; url: string } | { type: 'visio-signin' }
   // Several accounts (ADR 034): the window's account ('all': merged views), the wizard in "add" mode, removal (Q5,
   // Q16: `when: 'sent'` waits for the pending changes), label / colour, order (the first one is the primary account).

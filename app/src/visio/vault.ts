@@ -1,4 +1,4 @@
-// Where the sign-in of Visio is kept (ADR 039): a file of the account that the system's vault encrypts. The sync service
+// Where the sign-in of Visio is kept (ADR 040): a file of the account that the system's vault encrypts. The sync service
 // has no use for it, which is why it does not go with the token of the device (ADR 015).
 import fs from 'node:fs';
 import path from 'node:path';

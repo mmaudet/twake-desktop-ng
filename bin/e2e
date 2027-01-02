@@ -8,7 +8,7 @@
 #                                 service, refused changes (P26, mock), re-authorization of an older install
 #                                 (narrow token of ui), then "flow": first run with the REAL twake-sync started by the app
 #                                 then several accounts (ADR 034): mock services ("multi") and the wizard twice on the
-#                                 instances perso and pro with two real twake-sync ("multiflow"); Visio (ADR 039): links, sign-in,
+#                                 instances perso and pro with two real twake-sync ("multiflow"); Visio (ADR 040): links, sign-in,
 #                                 microphone, shared screen and calendar, simulated space, Meet site and sign-in page ("visio")
 #                                 (ONLY=wizard,signin,tray,panel,prefs,conflicts,refused,reauth,flow,multi,visio,multiflow; signin:
 #                                 the sign-in step shows whole, simulated space); screenshots copied to

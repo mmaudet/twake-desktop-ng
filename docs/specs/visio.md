@@ -1,6 +1,6 @@
 # Spécification — Visio dans Twake Desktop NG
 
-_Version 0.1 — 2026-12-31 — Statut : **à valider par Ben** (questions : `docs/points/visio.md`). Décision structurante : ADR 039 (proposé). Demandée par Michel-Marie Maudet : le Mac d'abord, Windows et Linux ensuite._
+_Version 0.1 — 2026-12-31 — Statut : **à valider par Ben** (questions : `docs/points/visio.md`). Décision structurante : ADR 040 (proposé). Demandée par Michel-Marie Maudet : le Mac d'abord, Windows et Linux ensuite._
 
 ## 1. But
 
@@ -34,7 +34,7 @@ _Version 0.1 — 2026-12-31 — Statut : **à valider par Ben** (questions : `do
 
 ### 3.2 Connexion
 
-- Voir l'ADR 039. États : *connectée*, *hors connexion*, *gérée par le site* (il ne dit pas comment on s'y connecte), *inconnue* (il ne répond pas).
+- Voir l'ADR 040. États : *connectée*, *hors connexion*, *gérée par le site* (il ne dit pas comment on s'y connecte), *inconnue* (il ne répond pas).
 - Le jeton est renouvelé cinq minutes avant sa fin : une réunion rejointe avec un jeton périmé l'est en invité. Refusé avant sa fin, il est remplacé une fois ; refusé encore, l'utilisateur est hors connexion.
 - Une page de connexion qui ne répond pas en quinze secondes n'est plus attendue : la fenêtre Visio s'ouvre, l'utilisateur y est en invité.
 - Une session que le site aurait ouverte lui-même l'emporterait sur le jeton : ses cookies sont retirés de la partition à la connexion. Ceux de la page de connexion restent, ils appartiennent à l'organisation.
@@ -65,7 +65,7 @@ _Version 0.1 — 2026-12-31 — Statut : **à valider par Ben** (questions : `do
 ### 3.5 Prochaines réunions et rappels
 
 - L'agenda est celui de l'organisation du site (Twake Calendar), lu en CalDAV, sur les vingt-quatre heures qui viennent, toutes les cinq minutes. Une série arrive dépliée par le serveur.
-- Son adresse se déduit de celle du site, comme sur le téléphone : `meet.example.org` → `tcalendar-side-service.example.org` (ADR 039, « Sécurité »). Un site à la racine de son domaine n'en a pas.
+- Son adresse se déduit de celle du site, comme sur le téléphone : `meet.example.org` → `tcalendar-side-service.example.org` (ADR 040, « Sécurité »). Un site à la racine de son domaine n'en a pas.
 - Une réunion finie n'est plus montrée : elle prendrait l'une des trois lignes à une réunion à venir. (Twake Visio sur téléphone la garde une heure.)
 - Est une réunion : un rendez-vous qui a un lien, d'abord celui que l'agenda y a mis pour elle, puis celui du lieu ou de la description. D'une journée entière, il est montré, sans rappel.
 - Les rappels se décident sur l'heure et non sur des minuteries : un ordinateur qui a dormi dit au réveil ce qu'il a manqué, jusqu'à dix minutes après le début.
