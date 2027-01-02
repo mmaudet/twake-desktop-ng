@@ -280,8 +280,13 @@ enregistrement et au retour du réseau, l'éditeur cherche où est son document 
 contenu lu ou enregistré, coupure), `snapshot.bin` (document lu dans la mémoire de l'éditeur, écrit de façon atomique 1,5 s après chaque rafale de
 modifications, à chaque Ctrl+S, à la bascule et à la fermeture), `media/`. État `editing` trouvé au démarrage =
 plantage → « Récupérer » (rouvre en local, puis envoi au retour du réseau) ; état `pending` (fermé avant d'avoir pu
-envoyer) → envoyé en tâche de fond dès que la plateforme répond. Effacé une fois le document sur la plateforme
-(ou confié au service dans le montage).
+envoyer) → envoyé en tâche de fond, à la fermeture s'il y a le réseau, sinon dès que la plateforme répond. Effacé une fois
+le document sur la plateforme (ou confié au service dans le montage).
+
+**Document rouvert avant d'être envoyé** : le dossier et la plateforme n'ont pas encore la saisie. La fenêtre repart donc du
+journal, avec ou sans réseau, d'abord en local (`openKept` dans `session.ts`), puis l'envoi et le retour en collaboratif se
+font tout seuls. Un document n'a qu'un envoi à la fois (`Journal.send`) : une fenêtre rouverte ou refermée pendant un envoi
+attend son tour, puis part de la révision qui vient d'être écrite.
 
 ## 8. Ouvrir un document
 
@@ -301,7 +306,7 @@ envoyer) → envoyé en tâche de fond dès que la plateforme répond. Effacé u
 ## 9. Tests
 
 - Unitaires (`pnpm test`) : build d'`api.js`, polices, adresses, préchargement et cache hors ligne, heuristique D2 bis
-  (avec horloge simulée), journal (700, atomique, suit le document), noms de copie de conflit
+  (avec horloge simulée), journal (700, atomique, suit le document, un seul envoi à la fois), noms de copie de conflit
   (date locale), auteur (« Modifié par »), règle x2t, attributs étendus, format interne ; avec un faux service :
   `item.info`, verrou (bail renouvelé, `edit.end`), « garder à jour » seulement pour un contenu en cache, enregistrement
   qui suit la copie de conflit du service (F.3), refus d'ouvrir hors ligne sans fichier dans le dossier Twake Drive (F.1) ;
@@ -323,10 +328,11 @@ envoyer) → envoyé en tâche de fond dès que la plateforme répond. Effacé u
   (2027-01-02) : document enregistré sans réseau, application plantée, réseau revenu avant la récupération. Scénario
   `rename` (2027-01-02) : quatre documents ouverts pendant une coupure, l'un renommé ici et son ancien nom pris par un
   autre fichier, un autre supprimé ici, un autre supprimé ici et remplacé par un autre fichier, le dernier renommé par un
-  autre client.
+  autre client. Scénario `reopen` (2027-01-02) : fenêtre fermée pendant une coupure, rouverte sans réseau, rouverte encore
+  pendant l'envoi, puis refermée pendant « Envoi… ».
   Côté hôte, `helper.mjs` garde le réseau (copies de test, vérifications, « autre client »). Jeton de claire dans
   `~/.config/tdesk/office-e2e/` (700), monté en lecture seule.
-  `ONLY=assets,online,offline,switch,div,lock,crash,recover,fonts,new,rename`.
+  `ONLY=assets,online,offline,switch,div,lock,crash,recover,fonts,new,rename,reopen`.
 
 ## 10. Limites, pas fait
 
@@ -348,6 +354,8 @@ envoyer) → envoyé en tâche de fond dès que la plateforme répond. Effacé u
   préférence globale).
 - Document renommé pendant qu'il est ouvert en collaboratif : le titre de la fenêtre peut garder l'ancien nom jusqu'à la
   prochaine ouverture. Le document, lui, est le bon.
+- Fenêtre fermée dans les 3 s qui suivent une coupure, avant la bascule (« Reconnexion… ») : ce qui a été tapé depuis la
+  coupure n'est pas gardé. Lu dans le code, pas essayé.
 - Étiquette ou renommage fait ailleurs pendant une bascule : au retour, l'heuristique ne compare que les révisions et fait
   une copie de conflit. Rien n'est perdu.
 - Document créé ici, envoyé puis renommé entre deux questions de l'éditeur au service : l'enregistrement suivant remet un

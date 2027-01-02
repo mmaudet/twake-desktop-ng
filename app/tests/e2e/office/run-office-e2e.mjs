@@ -3,7 +3,7 @@
 // files from the mount, the editors come from the stack's OnlyOffice 10.0.0, the container's network is really cut
 // (ip link set eth0 down). Platform-side actions that must work while the container is offline go through the
 // host-side helper (helper.mjs) via files in $OUT/rpc.
-// Scenarios (ONLY=a,b): assets online offline switch div lock crash recover fonts new rename
+// Scenarios (ONLY=a,b): assets online offline switch div lock crash recover fonts new rename reopen
 // Screenshots: $OUT/screenshots/08-*.png
 import { _electron as electron } from '@playwright/test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -14,7 +14,7 @@ const OUT = process.env.OUT || '/out';
 const SHOTS = path.join(OUT, 'screenshots');
 const LOGS = path.join(OUT, 'logs');
 for (const d of [SHOTS, LOGS]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); }
-const ONLY = (process.env.ONLY || 'assets,online,offline,switch,div,lock,crash,recover,fonts,new,rename').split(',').filter(Boolean);
+const ONLY = (process.env.ONLY || 'assets,online,offline,switch,div,lock,crash,recover,fonts,new,rename,reopen').split(',').filter(Boolean);
 const TOKEN = '/secrets/token.json';
 const tok = JSON.parse(fs.readFileSync(TOKEN, 'utf8'));
 const DATA = '/tmp/office-sync', CACHE = '/tmp/office-cache', MNT = '/mnt/twake-claire';
@@ -173,7 +173,7 @@ async function ctrlS(page) {
 const FILES = { 'Polices.docx': 'gen:fonts', 'Plan.docx': 'Plan de lancement.docx', 'Local.docx': 'Plan de lancement.docx', 'Budget.xlsx': 'Budget 2027.xlsx', 'Comite.pptx': 'Présentation comité.pptx',
   'Bascule.docx': 'Plan de lancement.docx', 'Divergence.docx': 'Plan de lancement.docx', 'Crash.docx': 'Plan de lancement.docx', 'Verrou.docx': 'Plan de lancement.docx',
   'Reprise.docx': 'Plan de lancement.docx', 'Renommage.docx': 'Plan de lancement.docx', 'Place prise.docx': 'Plan de lancement.docx', 'Suppression.docx': 'Plan de lancement.docx',
-  'Remplacement.docx': 'Plan de lancement.docx' };
+  'Remplacement.docx': 'Plan de lancement.docx', 'Fermeture.docx': 'Plan de lancement.docx' };
 let setup;
 try {
   setup = await rpc('setup', { folder: FOLDER, files: FILES });
@@ -674,7 +674,50 @@ async function scRename() {
   await closeApp();
 }
 
-const SC = { assets: scAssets, online: scOnline, offline: scOffline, switch: () => scSwitch(false), div: () => scSwitch(true), lock: scLock, crash: scCrash, recover: scRecover, fonts: scFonts, new: scNew, rename: scRename };
+// The network is cut while a document is edited online, and its window is closed: what was typed is in the journal only,
+// never in the folder (D2 bis). The document has it all when it is opened again, without the network, then while it is
+// being sent. Closed once more while it sends: everything ends in the same document.
+async function scReopen() {
+  const name = 'Fermeture.docx', id = fid(name), a = M('ca'), b = M('cb'), c = M('cc');
+  await launch('reopen');
+  await waitFor(() => office('online'), 15000);
+  const open = async modes => {
+    await office('open', { path: mp(name) });
+    const win = (await waitMode(id, modes, 90000)).winId, page = await pageOf(win);
+    await sleep(2500);
+    return { win, page };
+  };
+  const close = async win => {
+    await app.evaluate(({ BrowserWindow }, wid) => BrowserWindow.fromId(wid)?.close(), win);
+    await waitFor(async () => !(await office('state', String(win))), 15000);
+  };
+  const shown = async (win, markers) => { const { found } = await office('extractContains', String(win), markers); return markers.every(m => found[m]); };
+  let w = await open('online');
+  cutNetwork();
+  await waitMode(id, 'local', 60000);
+  await sleep(1500);
+  await typeMarker(w.page, 'docx', `Coupé ${a}`, { first: true });
+  await close(w.win);
+  w = await open('local');
+  check('fermé puis rouvert sans réseau : la saisie est dans le document', await shown(w.win, [a]));
+  await typeMarker(w.page, 'docx', `Rouvert ${b}`);
+  await close(w.win);
+  const back = restoreNetwork();
+  await waitFor(() => office('online'), 15000);
+  w = await open(['local', 'uploading']);
+  check('réseau revenu, rouvert pendant l\'envoi : les deux saisies sont dans le document', await shown(w.win, [a, b]));
+  await typeMarker(w.page, 'docx', `Pendant l'envoi ${c}`);
+  const mode = (await office('state', String(w.win))).mode;
+  await close(w.win);
+  let left = [];
+  await waitFor(async () => { left = await office('journal'); return !left.length; }, 150000, 1000);
+  const { found } = await rpc('check', { id, markers: [a, b, c] }), named = (await rpc('list', { dirId: setup.dirId })).map(f => f.name).filter(n => n.startsWith('Fermeture'));
+  check('refermé pendant « Envoi… » : tout arrive dans le même document, sans copie, et le journal est vide', mode === 'uploading' && !left.length && [a, b, c].every(m => found[m]) && named.length === 1,
+    `${Date.now() - back} ms ; ${JSON.stringify({ mode, found, named, journal: left.map(e => e.state) })}`);
+  await closeApp();
+}
+
+const SC = { assets: scAssets, online: scOnline, offline: scOffline, switch: () => scSwitch(false), div: () => scSwitch(true), lock: scLock, crash: scCrash, recover: scRecover, fonts: scFonts, new: scNew, rename: scRename, reopen: scReopen };
 if (setup) {
   for (const name of ONLY) {
     cur = name;

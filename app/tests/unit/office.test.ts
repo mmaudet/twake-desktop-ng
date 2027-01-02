@@ -169,6 +169,29 @@ describe('crash-safety journal', () => {
     expect(Buffer.from(j.load('abc')!.bin!).toString('latin1')).toBe('DOCY;v5;3;QUJD');
     expect(j.load('tmp-1')).toBeNull();
   });
+
+  it('closed while it sends: one sending at a time, each from the revision of the one before, then it is over', async () => {
+    const j = new Journal(path.join(tmp(), 'journal')), doc = { id: 'abc' }, from: unknown[] = [];
+    j.begin({ fileId: 'abc', name: 'a.docx', ext: 'docx', mime: 'x', store: 'mount', mountPath: '/m/a.docx', origin: 'switched', baseRev: '1-a', cutAt: 5, aloneAtCut: true });
+    const send = (bin: string, rev: string) => {
+      j.snapshot('abc', bin);
+      return j.send(doc, async () => {
+        const { baseRev, cutAt } = j.entry('abc')!;
+        from.push([bin, baseRev, cutAt]);
+        await new Promise(r => setTimeout(r, 20));
+        if (!rev) throw new Error('network cut');
+        return { result: 'uploaded', rev };
+      });
+    };
+    await send('A', '2-b');
+    expect(j.entry('abc')).toMatchObject({ state: 'editing', baseRev: '2-b', cutAt: null }); // its window is still open
+    const sendings = [send('B', ''), send('B', '3-c')];
+    j.update('abc', { state: 'pending' });
+    sendings.push(send('C', '4-d'));
+    expect((await Promise.allSettled(sendings)).map(r => r.status)).toEqual(['rejected', 'fulfilled', 'fulfilled']);
+    expect(from).toEqual([['A', '1-a', 5], ['B', '2-b', null], ['B', '2-b', null], ['C', '3-c', null]]);
+    expect([j.list(), j.sending('abc')]).toEqual([[], undefined]);
+  });
 });
 
 describe('helpers', () => {
@@ -313,6 +336,19 @@ describe('editor and sync service', () => {
     expect(await s.saveLocal(Buffer.from('mine 2'), 'cold')).toEqual({ where: 'mount' });
     expect(s.baseRev).toBe('2-p');
     expect(md5b64(fs.readFileSync(P))).toBe(md5b64(Buffer.from('mine 2')));
+    setSyncService(null);
+  });
+
+  it('saved again while it is being sent (its window is closed): sent once the platform has the last save', async () => {
+    const P = path.join(tmp(), 'Plan.docx'), items: Record<string, Item> = { [P]: { id: 'P', rev: '1-p', state: 'cached' } };
+    fs.writeFileSync(P, 'v1');
+    fake(items);
+    const api = { meta: async () => ({ ...meta(items[P].rev), md5: md5b64(fs.readFileSync(P)) }) } as unknown as PlatformApi;
+    const s = new MountStore(P, 'P', '1-p', MIME, api);
+    await s.readOffline();
+    items[P].state = 'pending';
+    setTimeout(() => void s.saveLocal(Buffer.from('mine 2'), 'cold').then(() => { items[P] = { id: 'P', rev: '2-p', state: 'cached' }; }), 100);
+    expect(await s.sendBack(Buffer.from('mine 1'), { baseRev: '1-p', switched: false, cutAt: null, aloneAtCut: null }, 'Claire', () => {})).toEqual({ result: 'uploaded', rev: '2-p' });
     setSyncService(null);
   });
 

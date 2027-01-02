@@ -248,11 +248,12 @@ export class MountStore implements DocumentStore {
 
   /** Waits until the sync service has uploaded what we wrote (or turned it into a conflict copy). */
   async waitServiceUpload(log: (e: string, d?: Record<string, unknown>) => void): Promise<SendBackResult> {
-    const ours = this.lastWritten ?? md5b64(new Uint8Array(await fs.promises.readFile(this.mountPath)));
+    const there = this.lastWritten ?? md5b64(new Uint8Array(await fs.promises.readFile(this.mountPath)));
+    const ours = () => this.lastWritten ?? there; // (it may be saved again meanwhile)
     const t0 = Date.now();
     // The service kept our content in a conflict copy (server changed meanwhile): it appears next to the original.
     const newCopy = async () => {
-      const withOurs = await this.findCopyWith(ours);
+      const withOurs = await this.findCopyWith(ours());
       if (withOurs) return withOurs;
       const dir = path.dirname(this.mountPath), stem = this.name.replace(/\.[^.]+$/, '');
       return fs.readdirSync(dir).filter(n => n.startsWith(`${stem} (conflit `)).map(n => path.join(dir, n))
@@ -266,12 +267,12 @@ export class MountStore implements DocumentStore {
       const it = await this.item();
       if (!it) {
         // A document made here, whose name was taken on the platform: the service gave it another one and has sent it.
-        const copy = await this.findCopyWith(ours).catch(() => null);
+        const copy = await this.findCopyWith(ours()).catch(() => null);
         if (copy) return conflict(copy);
       } else if (!toSend(it)) {
         try {
           const meta = await this.api.meta(this.id);
-          if (meta.md5 === ours) {
+          if (meta.md5 === ours()) {
             log('mount-upload-done', { state: it.state, rev: meta.rev, ms: Date.now() - t0 });
             this.baseRev = meta.rev;
             return { result: 'uploaded', rev: meta.rev };

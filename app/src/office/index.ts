@@ -66,7 +66,6 @@ export class OfficeManager {
   private ses: Electron.Session;
   private readonly settingsFile: string;
   private prefetchState: { build?: string; done?: number; total?: number; bytes?: number; result?: unknown; error?: string } = {};
-  private flushing = false;
 
   constructor(private readonly d: OfficeDeps) {
     const root = path.join(d.userData, 'office');
@@ -178,6 +177,7 @@ export class OfficeManager {
       },
       openOther: async t => { await this.open(t); },
       closed: s => { this.sessions.delete(s); this.byWc.delete(s.win.webContents.id); },
+      sendPending: () => void this.flushPending(),
     };
   }
 
@@ -274,24 +274,22 @@ export class OfficeManager {
 
   /** Documents closed while not yet sent back: sent in the background as soon as the platform is reachable. */
   private async flushPending() {
-    if (this.flushing) return;
-    this.flushing = true;
-    try {
-      for (const e of this.journal.list().filter(x => x.state === 'pending')) {
-        if ([...this.sessions].some(s => s.store.id === e.fileId)) continue;
-        const j = this.journal.load(e.fileId);
-        if (!j?.bin) { this.journal.clear(e.fileId); continue; }
-        try {
-          const bytes = await this.engine.converter.fromInternal(j.bin, e.ext, j.media), store = this.storeFromJournal(e);
-          const r = await store.sendBack(bytes, { baseRev: e.baseRev, switched: e.origin === 'switched', cutAt: e.cutAt, aloneAtCut: e.aloneAtCut }, this.d.userName(), this.d.log);
-          this.d.log('office-pending-sent', { file: store.id, ...r });
-          this.journal.clear(store.id);
-          if (r.result === 'conflict' && Notification.isSupported()) {
-            new Notification({ title: `« ${e.name} » a été modifié par d'autres`, body: `Votre version est enregistrée sous « ${r.copyName} ». Rien n'est perdu.` }).show();
-          }
-        } catch (err) { this.d.log('office-pending-failed', { file: e.fileId, error: String(err) }); }
-      }
-    } finally { this.flushing = false; }
+    for (const { fileId } of this.journal.list().filter(x => x.state === 'pending')) {
+      while (this.journal.sending(fileId)) await this.journal.sending(fileId); // (there may be nothing left after that)
+      const j = this.journal.load(fileId);
+      if (j?.entry.state !== 'pending' || [...this.sessions].some(s => s.store.id === fileId)) continue;
+      const { entry: e, bin, media } = j;
+      if (!bin) { this.journal.clear(fileId); continue; }
+      try {
+        const store = this.storeFromJournal(e);
+        const r = await this.journal.send(store, async () => store.sendBack(await this.engine.converter.fromInternal(bin, e.ext, media),
+          { baseRev: e.baseRev, switched: e.origin === 'switched', cutAt: e.cutAt, aloneAtCut: e.aloneAtCut }, this.d.userName(), this.d.log));
+        this.d.log('office-pending-sent', { file: store.id, ...r });
+        if (r.result === 'conflict' && Notification.isSupported()) {
+          new Notification({ title: `« ${e.name} » a été modifié par d'autres`, body: `Votre version est enregistrée sous « ${r.copyName} ». Rien n'est perdu.` }).show();
+        }
+      } catch (err) { this.d.log('office-pending-failed', { file: fileId, error: String(err) }); }
+    }
   }
 
   /** Test hooks (TDESK_TEST=1): globalThis.__tdesk.office. */

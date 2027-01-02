@@ -13,6 +13,7 @@
 import { BrowserWindow, nativeImage } from 'electron';
 import type { WebContents, WebFrameMain } from 'electron';
 import type { EditorBuild, EditorWatch, OfficeEngine } from './engine';
+import type { ReturnContext } from './heuristic';
 import type { Banner, ChromeState, HostInfo } from './ipc';
 import { OFFICE_IPC } from './ipc';
 import type { Journal } from './journal';
@@ -46,6 +47,8 @@ export interface SessionHost {
   /** Opens another document in its own window (« ouvrir sa version »). */
   openOther(target: { path?: string; id?: string }): Promise<void>;
   closed(s: EditorSession): void;
+  /** Sends what the journal keeps of closed documents. */
+  sendPending(): void;
   test: boolean;
 }
 
@@ -141,6 +144,7 @@ export class EditorSession {
     // B.4: a document edited here whose content is in the cache stays fresh there (Document Server saves).
     void this.store.keepFresh?.(this.h.log);
     try {
+      if (await this.openKept()) return;
       if (preferOnline && this.h.online() && (await this.store.readyForOnline?.(this.h.log) ?? true)) {
         try { await this.openOnline('start'); return; } catch (e) { this.log('online-open-failed', { error: String(e) }); if (this.h.online() && !/fetch|network|timeout|ERR_/i.test(String(e))) throw e; }
       }
@@ -154,6 +158,25 @@ export class EditorSession {
       // EIO from the mount: the file (or its latest version) was never downloaded, it is not available offline.
       if ((e as NodeJS.ErrnoException).code === 'EIO') e = new Error('ce document n\'est pas disponible hors ligne (sa dernière version n\'a pas été téléchargée sur cet ordinateur). Reconnectez-vous, ou gardez-le hors ligne depuis le Drive');
       this.fail(e, 'Impossible d\'ouvrir le document');
+    }
+  }
+
+  /** Closed before it was sent: what was typed is in the journal only, the folder and the platform have an older version.
+   *  The edit goes on from there, in local mode first, with or without the network. */
+  private async openKept(): Promise<boolean> {
+    const { journal } = this.h, id = this.store.id, kept = journal.load(id);
+    if (!kept?.bin || kept.entry.state !== 'pending') return false;
+    journal.update(id, { state: 'editing', pid: process.pid }); // at once: it may be being sent, and is not over after that
+    try {
+      const bytes = await this.h.engine.converter.fromInternal(kept.bin, this.store.ext, kept.media);
+      this.store.baseRev = kept.entry.baseRev; this.store.baseMd5 = kept.entry.baseMd5;
+      await this.openLocal(kept.entry.origin, bytes, { cls: 'info', title: 'Rouvert avec vos modifications non envoyées.', text: ' Elles seront envoyées au retour du réseau ; l\'édition collaborative reprendra alors.' });
+      return true;
+    } catch (e) {
+      journal.update(id, { state: 'pending' });
+      if (this.stayLocal || !this.h.online()) throw e;
+      this.log('kept-open-failed', { error: String(e) }); // opened online without it: it is sent in the background, later
+      return false;
     }
   }
 
@@ -447,9 +470,11 @@ export class EditorSession {
     this.setMode('uploading');
     this.setUi({ pill: { cls: 'sync', text: 'Envoi…' }, saved: 'Envoi de vos modifications',
       banner: { cls: 'brand', title: 'Réseau rétabli.', text: ' Envoi de votre version, puis retour au mode collaboratif. Vous pouvez continuer à écrire.' } });
-    const entry = this.h.journal.entry(this.store.id);
     const orig = { id: this.store.id, path: this.store.mountPath };
-    let ctx = { baseRev: entry?.baseRev ?? this.store.baseRev, switched: this.origin === 'switched', cutAt: entry?.cutAt ?? this.cut?.at ?? null, aloneAtCut: entry?.aloneAtCut ?? this.cut?.alone ?? null };
+    let ctx = (): ReturnContext => {
+      const entry = this.h.journal.entry(this.store.id);
+      return { baseRev: entry?.baseRev ?? this.store.baseRev, switched: this.origin === 'switched', cutAt: entry?.cutAt ?? this.cut?.at ?? null, aloneAtCut: entry?.aloneAtCut ?? this.cut?.alone ?? null };
+    };
     try {
       for (let round = 0; round < 5; round++) {
         const n0 = await this.changeCount();
@@ -460,8 +485,9 @@ export class EditorSession {
           this.h.journal.snapshot(this.store.id, x.bin);
           bytes = await this.binToFile(x.bin, this.allMedia());
         }
-        const r = await this.store.sendBack(bytes, ctx, this.h.userName(), (e, d) => this.log(e, d));
+        const r = await this.h.journal.send(this.store, () => this.store.sendBack(bytes, ctx(), this.h.userName(), (e, d) => this.log(e, d)));
         this.log('send-back', { round, ...r, wrote: !!bytes, ms: Date.now() - t0 });
+        if (this.closing) return; // closed meanwhile: what was typed since, if anything, is in the journal
         if (r.result === 'conflict') {
           this.h.journal.clear(this.store.id); this.timings.uploadMs = Date.now() - t0;
           this.busy = false;
@@ -472,7 +498,7 @@ export class EditorSession {
         if (n1 === n0) break;
         this.savedAtChange = -1;
         this.log('changed-during-upload', { round, n0, n1 });
-        ctx = { baseRev: r.rev, switched: false, cutAt: null, aloneAtCut: null };
+        ctx = () => ({ baseRev: r.rev, switched: false, cutAt: null, aloneAtCut: null });
         this.store.baseRev = r.rev;
       }
       this.timings.uploadMs = Date.now() - t0;
@@ -484,6 +510,7 @@ export class EditorSession {
     } catch (e) {
       this.lastError = String((e as Error).message ?? e);
       this.log('upload-error', { error: this.lastError });
+      if (this.closing) return; // (the journal has it)
       if (this.localKey && this.hostInfo?.mode === 'local') {
         this.setMode('local', { uploadError: this.lastError });
         this.setUi({ pill: { cls: 'local', text: 'Local · hors ligne' }, saved: 'Enregistré sur cet ordinateur',
@@ -612,17 +639,17 @@ export class EditorSession {
         const bytes = await this.binToFile(x.bin, this.allMedia());
         const r = await this.store.saveLocal(bytes, this.origin ?? 'cold');
         this.log('close-save', { where: r.where });
-        // In the mount (cold, or our conflict copy): the sync service owns it now. Otherwise kept, sent in the
-        // background when online.
+        // In the mount (cold, or our conflict copy): the sync service owns it now.
         if (r.where === 'mount' || r.where === 'conflict-copy' || this.mode === 'diverged') this.h.journal.clear(this.store.id);
-        else this.h.journal.update(this.store.id, { state: 'pending' });
       }
-    } catch (e) { this.log('close-save-failed', { error: String(e) }); this.h.journal.update(this.store.id, { state: 'pending' }); }
+    } catch (e) { this.log('close-save-failed', { error: String(e) }); }
+    this.h.journal.update(this.store.id, { state: 'pending' }); // what it still has is sent in the background when online
     await this.releaseLock();
     void this.store.keepFresh?.(this.h.log);
     if (this.localKey) this.h.engine.dropDocument(this.localKey);
     this.setMode('closed');
     this.h.closed(this);
+    if (this.h.online()) this.h.sendPending();
     if (!this.win.isDestroyed()) this.win.destroy();
   }
 

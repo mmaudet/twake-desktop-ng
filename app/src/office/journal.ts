@@ -5,11 +5,13 @@
 //                  atomically after every burst of changes (debounced), on Ctrl+S, at the switch and on close
 //   media/         images referenced by the snapshot
 // state "editing": a window has it open (found at start-up = the app crashed → recovery offered);
-// state "pending": closed while not yet sent back (sent in the background when online).
+// state "pending": closed while not yet sent back (sent in the background when online; opened again before that, the
+// edit goes on from here).
 // The folder is removed once the document is safely on the platform (or in the mount, handed to the sync service).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { OfficeExt } from './engine';
+import type { SendBackResult } from './stores';
 
 export interface JournalEntry {
   fileId: string;
@@ -42,6 +44,27 @@ export class Journal {
     const from = this.dir(was), to = this.dir(doc.id);
     if (from !== to && fs.existsSync(from)) { this.clear(doc.id); fs.renameSync(from, to); }
     this.update(doc.id, { fileId: doc.id, name: doc.name, mountPath: doc.mountPath, baseMd5: doc.baseMd5 });
+  }
+
+  private readonly sendings = new Map<string, Promise<void>>();
+  /** While this document is being sent: until the end of it, whether it works or not. */
+  sending(fileId: string) { return this.sendings.get(fileId); }
+
+  /** Sends back what the journal has of a document, one sending at a time: a window closed while it sends may be opened
+   *  again at once. The journal then goes on from the revision sent. It is over when no window has the document any more
+   *  and nothing else was typed. */
+  send(doc: { readonly id: string }, sendBack: () => Promise<SendBackResult>): Promise<SendBackResult> {
+    const id = doc.id, sent = this.load(id)?.bin, before = this.sending(id);
+    const run = (async () => {
+      await before;
+      const r = await sendBack(), kept = this.load(doc.id);
+      if (kept?.entry.state === 'pending' && kept.bin && sent && Buffer.compare(kept.bin, sent) === 0) this.clear(doc.id);
+      else if (r.result === 'uploaded') this.update(doc.id, { baseRev: r.rev, cutAt: null, aloneAtCut: null });
+      return r;
+    })();
+    const ended = run.then(() => {}, () => {}).then(() => { if (this.sendings.get(id) === ended) this.sendings.delete(id); });
+    this.sendings.set(id, ended);
+    return run;
   }
 
   private writeAtomic(f: string, data: string | Uint8Array) {
