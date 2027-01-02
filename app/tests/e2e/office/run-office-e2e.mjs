@@ -3,7 +3,7 @@
 // files from the mount, the editors come from the stack's OnlyOffice 10.0.0, the container's network is really cut
 // (ip link set eth0 down). Platform-side actions that must work while the container is offline go through the
 // host-side helper (helper.mjs) via files in $OUT/rpc.
-// Scenarios (ONLY=a,b): assets online offline switch div lock crash recover fonts
+// Scenarios (ONLY=a,b): assets online offline switch div lock crash recover fonts new
 // Screenshots: $OUT/screenshots/08-*.png
 import { _electron as electron } from '@playwright/test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -14,7 +14,7 @@ const OUT = process.env.OUT || '/out';
 const SHOTS = path.join(OUT, 'screenshots');
 const LOGS = path.join(OUT, 'logs');
 for (const d of [SHOTS, LOGS]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); }
-const ONLY = (process.env.ONLY || 'assets,online,offline,switch,div,lock,crash,recover,fonts').split(',').filter(Boolean);
+const ONLY = (process.env.ONLY || 'assets,online,offline,switch,div,lock,crash,recover,fonts,new').split(',').filter(Boolean);
 const TOKEN = '/secrets/token.json';
 const tok = JSON.parse(fs.readFileSync(TOKEN, 'utf8'));
 const DATA = '/tmp/office-sync', CACHE = '/tmp/office-cache', MNT = '/mnt/twake-claire';
@@ -578,7 +578,39 @@ async function scRecover() {
   await closeApp();
 }
 
-const SC = { assets: scAssets, online: scOnline, offline: scOffline, switch: () => scSwitch(false), div: () => scSwitch(true), lock: scLock, crash: scCrash, recover: scRecover, fonts: scFonts };
+// « Nouveau document » of the launcher, with the network then without it. The window opens before the service has sent
+// the file, which has an id of its own until then (`tmp-…`): it must go on with the one of the platform.
+async function scNew() {
+  await launch('new', { TDESK_LAUNCHER_OPEN: '1' });
+  await waitFor(() => office('online'), 15000);
+  for (const [title, up] of [['Compte rendu', true], ['Note sans réseau', false]]) {
+    const name = `${title}.docx`, where = up ? 'avec le réseau' : 'sans réseau', mode = up ? 'online' : 'local', m = M(up ? 'n' : 'u');
+    if (!up) { cutNetwork(); await waitFor(async () => !(await office('online')), 10000); }
+    let s;
+    const reach = (wanted, ms) => waitFor(async () => { s = (await office('sessions')).find(x => x.name === name); return [wanted, 'error'].includes(s?.mode); }, ms);
+    const refused = await app.evaluate(({ BrowserWindow }, r) => BrowserWindow.getAllWindows().find(w => w.webContents.getURL().startsWith('file:')).webContents.executeJavaScript(`window.twake.launcher.run(${JSON.stringify(r)})`),
+      { type: 'new-document', dir: `/${FOLDER}`, ext: 'docx', name: title });
+    await reach(mode, 90000);
+    if (!check(`${where} : « Nouveau document » crée le fichier et l'ouvre dans l'éditeur`, refused === null && s?.mode === mode, JSON.stringify({ refused, mode: s?.mode, error: s?.lastError }))) continue;
+    const page = await pageOf(s.winId);
+    await sleep(2500);
+    await typeMarker(page, 'docx', `Nouveau ${m}`, { first: true });
+    if (up) { await sleep(800); await page.keyboard.press('Control+s'); } else {
+      await ctrlS(page);
+      check(`${where} : Ctrl+S → écrit dans le dossier Twake Drive`, textOf(mp(name)).includes(m), `xattr ${JSON.stringify(xattr(mp(name)))}`);
+      restoreNetwork();
+      await reach('online', 180000);
+      check('retour du réseau : la fenêtre repasse en collaboratif', s?.mode === 'online', JSON.stringify({ mode: s?.mode, error: s?.lastError }));
+    }
+    let sent;
+    await waitFor(async () => { const f = (await rpc('list', { dirId: setup.dirId })).filter(x => x.name.startsWith(title)); sent = { names: f.map(x => x.name), ...(f[0] && await rpc('check', { id: f[0].id, markers: [m] })) }; return sent.found?.[m]; }, 60000, 1000);
+    check(`${where} : la saisie est sur la plateforme, dans un seul fichier`, sent.found?.[m] && sent.names.length === 1, JSON.stringify({ names: sent.names, found: sent.found }));
+    await shot(s.winId, up ? '08-15-nouveau-document.png' : '08-16-nouveau-document-hors-ligne.png');
+  }
+  await closeApp();
+}
+
+const SC = { assets: scAssets, online: scOnline, offline: scOffline, switch: () => scSwitch(false), div: () => scSwitch(true), lock: scLock, crash: scCrash, recover: scRecover, fonts: scFonts, new: scNew };
 if (setup) {
   for (const name of ONLY) {
     cur = name;

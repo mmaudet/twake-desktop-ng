@@ -259,6 +259,11 @@ Avant d'ouvrir en ligne un fichier du dossier Twake Drive qui a des modification
 (`pending`), l'éditeur attend 15 s leur envoi ; sinon il l'ouvre en local (sinon l'édition en ligne partirait d'une
 version que le service va remplacer).
 
+**Document créé sur ce poste** (« Nouveau document », copie de conflit écrite par l'éditeur) : jusqu'à son envoi, le service
+lui donne un identifiant à lui (`tmp-…`), que la plateforme ne connaît pas. L'éditeur attend donc l'envoi avant de l'ouvrir
+en ligne, même si le service le dit déjà en conflit, puis continue avec l'identifiant de la plateforme. Le journal suit
+(`MountStore.item`, `Journal.follow`).
+
 ## 7. Journal anti-plantage
 
 `<userData>/office/journal/<id>/` (700) : `entry.json` (fichier, magasin, origine, révision de départ, md5 du dernier
@@ -286,11 +291,11 @@ envoyer) → envoyé en tâche de fond dès que la plateforme répond. Effacé u
 ## 9. Tests
 
 - Unitaires (`pnpm test`) : build d'`api.js`, polices, adresses, préchargement et cache hors ligne, heuristique D2 bis
-  (avec horloge simulée), journal (700, atomique), noms de copie de conflit
+  (avec horloge simulée), journal (700, atomique, suit le document), noms de copie de conflit
   (date locale), auteur (« Modifié par »), règle x2t, attributs étendus, format interne ; avec un faux service :
   `item.info`, verrou (bail renouvelé, `edit.end`), « garder à jour » seulement pour un contenu en cache, enregistrement
   qui suit la copie de conflit du service (F.3), refus d'ouvrir hors ligne sans fichier dans le dossier Twake Drive (F.1) ;
-  nouvelle révision du même contenu, aussi après un plantage. `office-engines.test.ts` (2026-12-22) :
+  document créé sur ce poste puis envoyé ; nouvelle révision du même contenu, aussi après un plantage. `office-engines.test.ts` (2026-12-22) :
   registre et sélection du moteur (réglage, moteur de la plateforme, défaut, noms inconnus), reconnaissance d'une
   session OnlyOffice, réponses propres à l'adaptateur OnlyOffice derrière `OfficeEngine`.
 - Service : `ONLY=editlock tests/core/run.sh` (`tests/core/editlock-in-container.sh`, claire) : `item.info`, verrou
@@ -302,10 +307,11 @@ envoyer) → envoyé en tâche de fond dès que la plateforme répond. Effacé u
   en Calibri, Cambria, Arial, Times New Roman et Courier New (`docx-fonts.py`) ouvert en ligne puis hors ligne ; vérifie
   que l'éditeur local charge Carlito, Caladea, Liberation Sans / Serif / Mono depuis le jeu de l'application et que le
   nombre de pages est le même qu'en ligne (captures `08-13-polices-en-ligne.png`, `08-14-polices-libres-hors-ligne.png`).
-  Scénario `recover` (2027-01-02) : document enregistré sans réseau, application plantée, réseau revenu avant la récupération.
+  Scénario `new` (2027-01-02) : « Nouveau document » du lanceur, avec le réseau puis sans. Scénario `recover`
+  (2027-01-02) : document enregistré sans réseau, application plantée, réseau revenu avant la récupération.
   Côté hôte, `helper.mjs` garde le réseau (copies de test, vérifications, « autre client »). Jeton de claire dans
   `~/.config/tdesk/office-e2e/` (700), monté en lecture seule.
-  `ONLY=assets,online,offline,switch,div,lock,crash,recover,fonts`.
+  `ONLY=assets,online,offline,switch,div,lock,crash,recover,fonts,new`.
 
 ## 10. Limites, pas fait
 

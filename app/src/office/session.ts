@@ -516,15 +516,7 @@ export class EditorSession {
         const online = this.h.online();
         const it = online ? await store.uploaded(r.copyPath) : await mountItem(r.copyPath);
         copyId = it?.id ?? copyId;
-        if (store.mountPath !== r.copyPath) store.retarget(r.copyPath, it?.id ?? store.id, it?.rev ?? '');
-        if (this.mode === 'local' && store.id !== orig.id) {
-          // The crash-safety journal follows the document being edited.
-
-          this.h.journal.clear(orig.id);
-          this.h.journal.begin({ fileId: store.id, name: store.name, ext: store.ext, mime: store.mime, store: 'mount', mountPath: store.mountPath,
-            origin: 'cold', baseRev: store.baseRev, baseMd5: store.baseMd5, cutAt: null, aloneAtCut: null }, this.allMedia());
-          this.h.journal.update(store.id, { state: 'editing', pid: process.pid });
-        }
+        if (store.mountPath !== r.copyPath) store.retarget(r.copyPath, it);
       }
       const banner: Banner = {
         cls: 'warn', title: `Modifié par ${author ?? 'quelqu\'un d\'autre'} ${when === 'absence' ? 'pendant votre absence' : 'pendant que vous l\'éditiez'} :`,
@@ -582,10 +574,10 @@ export class EditorSession {
   private async watchUpload() {
     if (this.watchingUpload || !(this.store instanceof MountStore)) return;
     this.watchingUpload = true;
-    const orig = { id: this.store.id, path: this.store.mountPath };
     try {
       const r = await this.store.waitServiceUpload((e, d) => this.log(e, d));
-      if (r.result === 'conflict' && !this.closing && this.store.id === orig.id) await this.continueOnCopy(r, orig, 'editing');
+      // (a save made meanwhile may have gone on with the copy already)
+      if (r.result === 'conflict' && !this.closing && this.store.mountPath !== r.copyPath) await this.continueOnCopy(r, { id: this.store.id, path: this.store.mountPath }, 'editing');
     } catch (e) { this.log('watch-upload-failed', { error: String(e) }); }
     finally { this.watchingUpload = false; }
   }
@@ -621,10 +613,8 @@ export class EditorSession {
         this.log('close-save', { where: r.where });
         // In the mount (cold, or our conflict copy): the sync service owns it now. Otherwise kept, sent in the
         // background when online.
-        if (r.where === 'mount' || r.where === 'conflict-copy' || this.mode === 'diverged') {
-          this.h.journal.clear(this.store.id);
-          if (r.where === 'conflict-copy' && r.origId) this.h.journal.clear(r.origId);
-        } else this.h.journal.update(this.store.id, { state: 'pending' });
+        if (r.where === 'mount' || r.where === 'conflict-copy' || this.mode === 'diverged') this.h.journal.clear(this.store.id);
+        else this.h.journal.update(this.store.id, { state: 'pending' });
       }
     } catch (e) { this.log('close-save-failed', { error: String(e) }); this.h.journal.update(this.store.id, { state: 'pending' }); }
     await this.releaseLock();

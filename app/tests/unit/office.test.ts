@@ -156,6 +156,19 @@ describe('crash-safety journal', () => {
     j.clear('abc');
     expect(j.list()).toEqual([]);
   });
+
+  it('follows the document: the id it gets on the platform, another name, and what was last written', () => {
+    const j = new Journal(path.join(tmp(), 'journal')), doc = { id: 'tmp-1', name: 'a.docx', mountPath: '/m/a.docx', baseMd5: 'v1' };
+    j.follow('tmp-1', doc); // (none yet: opened online)
+    expect(j.list()).toEqual([]);
+    j.begin({ fileId: 'tmp-1', name: 'a.docx', ext: 'docx', mime: 'x', store: 'mount', mountPath: '/m/a.docx', origin: 'cold', baseRev: '', cutAt: null, aloneAtCut: null });
+    j.snapshot('tmp-1', 'DOCY;v5;3;QUJD');
+    j.follow('tmp-1', { ...doc, id: 'abc', baseMd5: 'v2' });
+    j.follow('abc', { id: 'abc', name: 'b.docx', mountPath: '/m/b.docx', baseMd5: 'v2' });
+    expect(j.list()).toMatchObject([{ fileId: 'abc', name: 'b.docx', mountPath: '/m/b.docx', baseMd5: 'v2', origin: 'cold' }]);
+    expect(Buffer.from(j.load('abc')!.bin!).toString('latin1')).toBe('DOCY;v5;3;QUJD');
+    expect(j.load('tmp-1')).toBeNull();
+  });
 });
 
 describe('helpers', () => {
@@ -221,7 +234,7 @@ describe('editor and sync service', () => {
         calls.push([m, p]);
         const at = (p.local_path ?? Object.keys(items).find(k => items[k].id === p.id)) as string, it = items[at] ?? copy(at);
         if (!it) throw Object.assign(new Error('no such item'), { code: -32004 });
-        if (m === 'item.info') return { ...it, held_rev: null };
+        if (m === 'item.info') return { ...it, held_rev: null, md5: fs.existsSync(at) ? md5b64(fs.readFileSync(at)) : null };
         if (m === 'edit.begin') return { id: it.id, rev: it.rev, locked: true };
         if (m === 'edit.end') return { id: it.id, released: true, held_rev: '3-held' };
         if (m === 'cache.keep_fresh') return { id: it.id, until: 1 };
@@ -317,6 +330,26 @@ describe('editor and sync service', () => {
     expect(await recovered.saveLocal(Buffer.from('mine 2'), 'cold')).toEqual({ where: 'mount' });
     fs.writeFileSync(P, 'theirs'); items[P] = { id: 'P', rev: '4-p', state: 'cached' };
     expect(await open(recovered.baseMd5).saveLocal(Buffer.from('mine 3'), 'cold')).toMatchObject({ where: 'conflict-copy' });
+    expect(fs.readFileSync(P, 'utf8')).toBe('theirs');
+    setSyncService(null);
+  });
+
+  it('a document made here is asked to the platform once it is sent, under the id it got there', async () => {
+    const P = path.join(tmp(), 'Nouveau.docx'), asked: string[] = [], sent: string[][] = [];
+    fs.writeFileSync(P, 'new');
+    const items: Record<string, Item> = { [P]: { id: 'tmp-1', rev: '', state: 'pending' } };
+    fake(items);
+    const api = { meta: async (id: string) => { asked.push(id); return { ...meta('1-n'), md5: md5b64(fs.readFileSync(P)) }; } } as unknown as PlatformApi;
+    const open = () => { const s = new MountStore(P, 'tmp-1', '', MIME, api, md5b64(Buffer.from('new'))); s.onChange = was => sent.push([was.id, s.id]); return s; };
+    const a = open(), b = open();
+    setTimeout(() => { items[P] = { id: 'N', rev: '1-n', state: 'cached' }; }, 100);
+    expect(await a.readyForOnline(() => {})).toBe(true); // opened with the network
+    expect(await b.waitServiceUpload(() => {})).toEqual({ result: 'uploaded', rev: '1-n' }); // opened without, network back
+    expect([a.id, b.id, asked, sent]).toEqual(['N', 'N', ['N'], [['tmp-1', 'N'], ['tmp-1', 'N']]]);
+    // Changed by somebody else since: never written over, though no save of this window had a revision yet.
+    const c = new MountStore(P, 'N', '', MIME, api, a.baseMd5);
+    fs.writeFileSync(P, 'theirs'); items[P] = { id: 'N', rev: '2-n', state: 'cached' };
+    for (const s of [a, c]) expect(await s.saveLocal(Buffer.from('mine'), 'cold')).toMatchObject({ where: 'conflict-copy' });
     expect(fs.readFileSync(P, 'utf8')).toBe('theirs');
     setSyncService(null);
   });

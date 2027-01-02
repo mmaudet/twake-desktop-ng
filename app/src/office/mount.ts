@@ -11,7 +11,8 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export interface MountItem { id: string; rev: string; state: string; heldRev?: string | null; /** content on this device (service only) */ available?: boolean }
+/** `available`: content on this device; `md5`: of the content the service knows (both from the service only). */
+export interface MountItem { id: string; rev: string; state: string; heldRev?: string | null; available?: boolean; md5?: string }
 
 /** The sync service's JSON-RPC client (main process), as far as the editor needs it. */
 export interface SyncService {
@@ -38,7 +39,7 @@ export function parseGetfattr(out: string): Partial<MountItem> {
   return r;
 }
 
-interface ItemInfoResult { id: string; rev: string; state: string; local_path?: string | null; held_rev?: string | null; available?: boolean }
+interface ItemInfoResult { id: string; rev: string; state: string; local_path?: string | null; held_rev?: string | null; available?: boolean; md5?: string | null }
 
 /** item.info through the service: the item, null (not in the Drive folder), or undefined (no answer: fall back). */
 async function itemInfo(params: Record<string, string>): Promise<ItemInfoResult | null | undefined> {
@@ -49,7 +50,7 @@ async function itemInfo(params: Record<string, string>): Promise<ItemInfoResult 
 
 export async function mountItem(p: string): Promise<MountItem | null> {
   const it = await itemInfo({ local_path: path.resolve(p) });
-  if (it) return { id: it.id, rev: it.rev, state: it.state, heldRev: it.held_rev ?? null, ...(typeof it.available === 'boolean' ? { available: it.available } : {}) };
+  if (it) return { id: it.id, rev: it.rev, state: it.state, heldRev: it.held_rev ?? null, ...(typeof it.available === 'boolean' ? { available: it.available } : {}), ...(it.md5 ? { md5: it.md5 } : {}) };
   if (it === null || process.platform === 'win32') return null;
   return xattrItem(p);
 }

@@ -37,6 +37,13 @@ export class Journal {
 
   dir(fileId: string) { return path.join(this.root, safe(fileId)); }
 
+  /** The document that had the id `was` has the ones of `doc` from now on: id, name, place and last content there. */
+  follow(was: string, doc: { id: string; name: string; mountPath: string; baseMd5?: string }) {
+    const from = this.dir(was), to = this.dir(doc.id);
+    if (from !== to && fs.existsSync(from)) { this.clear(doc.id); fs.renameSync(from, to); }
+    this.update(doc.id, { fileId: doc.id, name: doc.name, mountPath: doc.mountPath, baseMd5: doc.baseMd5 });
+  }
+
   private writeAtomic(f: string, data: string | Uint8Array) {
     const tmp = `${f}.tmp`;
     fs.writeFileSync(tmp, data, { mode: 0o600 });

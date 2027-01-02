@@ -63,6 +63,10 @@ export interface DocumentStore {
 }
 
 const BUSY = ['pending', 'syncing'];
+/** A file made on this computer has an id of its own until it is sent. */
+const isTempId = (id: string) => id.startsWith('tmp-');
+/** The platform does not have the file as it is here, or not at all. */
+const toSend = (i: MountItem) => BUSY.includes(i.state) || isTempId(i.id);
 
 export class MountStore implements DocumentStore {
   readonly kind = 'mount' as const;
@@ -70,19 +74,33 @@ export class MountStore implements DocumentStore {
   readonly ext: OfficeExt;
   /** md5 of the last content WE wrote into the mount (to tell our own upload from a pulled server change). */
   private lastWritten: string | null = null;
-  /** The document has another content in the mount. */
-  onChange?: () => void;
+  /** The document has another id, name or place (`was`: the former ones), or another content. */
+  onChange?: (was: { id: string; mountPath: string }) => void;
 
   constructor(public mountPath: string, public id: string, public baseRev: string, readonly mime: string, private readonly api: PlatformApi, public baseMd5?: string) {
     this.name = path.basename(mountPath);
     this.ext = path.extname(mountPath).slice(1).toLowerCase() as OfficeExt;
   }
 
-  item(): Promise<MountItem | null> { return mountItem(this.mountPath); }
+  /** The file at its path. A document made here gets its id when it is sent: from then on `id` is that one. */
+  async item(): Promise<MountItem | null> {
+    const p = this.mountPath, here = await mountItem(p);
+    return here?.md5 && here.id !== this.id && here.md5 === this.baseMd5 && p === this.mountPath ? this.follow(p, here) : here;
+  }
 
-  /** From now on this store designates another file of the mount (our conflict copy). */
-  retarget(p: string, id: string, rev: string) {
-    this.mountPath = p; this.id = id; this.baseRev = rev; this.name = path.basename(p);
+  private follow(p: string, it: MountItem) {
+    const was = { id: this.id, mountPath: this.mountPath };
+    if (it.id !== this.id) this.baseRev = it.rev;
+    this.id = it.id; this.mountPath = p; this.name = path.basename(p);
+    this.onChange?.(was);
+    return it;
+  }
+
+  /** From now on this store designates another file of the mount (our conflict copy). `it`: null when the service does
+   *  not know it yet. */
+  retarget(p: string, it: MountItem | null) {
+    if (it) { this.follow(p, it); return; }
+    this.mountPath = p; this.name = path.basename(p); this.baseRev = '';
   }
 
   async keepFresh(log: (e: string, d?: Record<string, unknown>) => void) {
@@ -93,7 +111,7 @@ export class MountStore implements DocumentStore {
 
   /** Waits until a file written in the mount has been uploaded by the service (server id), best effort. */
   async uploaded(p: string, timeoutMs = 120000): Promise<MountItem | null> {
-    try { return await waitFor(() => mountItem(p), i => !!i && !BUSY.includes(i.state) && !/^tmp/.test(i.id), timeoutMs, 1000); }
+    try { return await waitFor(() => mountItem(p), i => !!i && !toSend(i), timeoutMs, 1000); }
     catch { return mountItem(p); }
   }
 
@@ -121,10 +139,8 @@ export class MountStore implements DocumentStore {
   }
 
   async readyForOnline(log: (e: string, d?: Record<string, unknown>) => void) {
-    try {
-      const it = await waitFor(() => this.item(), i => !i || !BUSY.includes(i.state), 15000);
-      return !it || !BUSY.includes(it.state);
-    } catch { log('mount-still-pending', { path: this.mountPath }); return false; }
+    try { await waitFor(() => this.item(), i => (i ? !toSend(i) : !isTempId(this.id)), 15000); return true; }
+    catch { log('mount-still-pending', { path: this.mountPath }); return false; }
   }
 
   private async freeConflictPath(who: string) {
@@ -142,7 +158,7 @@ export class MountStore implements DocumentStore {
     this.baseMd5 = md5b64(bytes); // (the window goes on with it)
     log('mount-conflict-copy', { path: p, bytes: bytes.length });
     // The service uploads the new file: wait until it has a server id and is no longer pending (best effort).
-    await waitFor(() => mountItem(p), i => !!i && !BUSY.includes(i.state) && !/^tmp/.test(i.id), 120000, 1000).catch(() => log('mount-conflict-copy-upload-slow', { path: p }));
+    await waitFor(() => mountItem(p), i => !!i && !toSend(i), 120000, 1000).catch(() => log('mount-conflict-copy-upload-slow', { path: p }));
     return p;
   }
 
@@ -150,13 +166,13 @@ export class MountStore implements DocumentStore {
   private async write(bytes: Uint8Array) {
     await writeInMount(this.mountPath, bytes);
     this.baseMd5 = this.lastWritten = md5b64(bytes);
-    this.onChange?.();
+    this.onChange?.({ id: this.id, mountPath: this.mountPath });
   }
 
   async saveLocal(bytes: Uint8Array, origin: 'cold' | 'switched'): Promise<SaveResult> {
     if (origin === 'switched') return { where: 'journal' };
     const it = await this.item();
-    if (it && it.rev && this.baseRev && it.rev !== this.baseRev && !BUSY.includes(it.state)) {
+    if (it && it.rev !== this.baseRev && !BUSY.includes(it.state)) {
       const current = md5b64(new Uint8Array(await fs.promises.readFile(this.mountPath)));
       if (current === this.baseMd5) this.baseRev = it.rev; // our previous save, uploaded meanwhile, or a tag set on the platform
       else if (current !== md5b64(bytes)) {
@@ -165,8 +181,7 @@ export class MountStore implements DocumentStore {
         const ours = this.lastWritten ? await this.findCopyWith(this.lastWritten) : null;
         if (ours) {
           const orig = { id: this.id, path: this.mountPath };
-          const ci = await mountItem(ours);
-          this.retarget(ours, ci?.id ?? this.id, ci?.rev ?? '');
+          this.retarget(ours, await mountItem(ours));
           await this.write(bytes);
           return { where: 'conflict-copy', copyName: this.name, copyPath: ours, retargeted: true, origId: orig.id, origPath: orig.path };
         }
@@ -221,7 +236,7 @@ export class MountStore implements DocumentStore {
     };
     while (Date.now() - t0 < 300000) {
       const it = await this.item();
-      if (it && !BUSY.includes(it.state)) {
+      if (it && !toSend(it)) {
         try {
           const meta = await this.api.meta(this.id);
           if (meta.md5 === ours) {

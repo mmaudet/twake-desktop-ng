@@ -198,7 +198,7 @@ export class OfficeManager {
       if (drivePathOf(p, mp) === null && !process.env.TDESK_OFFICE_ANY_MOUNT) throw new Error(`« ${p} » n'est pas dans votre Drive (${mp})`);
       const it = await mountItem(p);
       if (!it) throw new Error(`« ${path.basename(p)} » : identifiant Twake introuvable (service de synchronisation arrêté ?)`);
-      return this.journalFollows(new MountStore(p, it.id, it.rev, MIME[ext], this.api));
+      return this.journalFollows(new MountStore(p, it.id, it.rev, MIME[ext], this.api, it.md5));
     }
     let meta: FileMeta;
     if (t.id) meta = await this.api.meta(t.id);
@@ -212,6 +212,8 @@ export class OfficeManager {
   async open(t: OpenTarget): Promise<EditorSession> {
     const store = await this.resolve(t);
     if (!t.newWindow) {
+      // (A document made on this computer gets the id of the platform when it is sent: its window may not know it yet.)
+      for (const s of this.sessions) if (s.store instanceof MountStore) await s.store.item();
       // (A window whose page is gone, e.g. renderer crash, is not reused: a new session is opened.)
       const existing = [...this.sessions].find(s => s.store.id === store.id && !s.win.isDestroyed() && !s.win.webContents.isDestroyed());
       if (existing) { existing.win.show(); existing.win.focus(); return existing; }
@@ -230,10 +232,11 @@ export class OfficeManager {
     return s;
   }
 
-  /** The crash-safety journal of a document keeps what was last written in the folder. */
+  /** The crash-safety journal of a document goes with it. */
   private journalFollows(s: MountStore) {
-    s.onChange = () => {
-      try { this.journal.update(s.id, { baseMd5: s.baseMd5 }); } catch (e) { this.d.log('journal-follow-failed', { file: s.id, error: String(e) }); }
+    s.onChange = was => {
+      if (was.id !== s.id || was.mountPath !== s.mountPath) this.d.log('office-moved', { file: s.id, mountPath: s.mountPath, was });
+      try { this.journal.follow(was.id, s); } catch (e) { this.d.log('journal-follow-failed', { file: s.id, error: String(e) }); }
     };
     return s;
   }
@@ -278,10 +281,10 @@ export class OfficeManager {
         const j = this.journal.load(e.fileId);
         if (!j?.bin) { this.journal.clear(e.fileId); continue; }
         try {
-          const bytes = await this.engine.converter.fromInternal(j.bin, e.ext, j.media);
-          const r = await this.storeFromJournal(e).sendBack(bytes, { baseRev: e.baseRev, switched: e.origin === 'switched', cutAt: e.cutAt, aloneAtCut: e.aloneAtCut }, this.d.userName(), this.d.log);
-          this.d.log('office-pending-sent', { file: e.fileId, ...r });
-          this.journal.clear(e.fileId);
+          const bytes = await this.engine.converter.fromInternal(j.bin, e.ext, j.media), store = this.storeFromJournal(e);
+          const r = await store.sendBack(bytes, { baseRev: e.baseRev, switched: e.origin === 'switched', cutAt: e.cutAt, aloneAtCut: e.aloneAtCut }, this.d.userName(), this.d.log);
+          this.d.log('office-pending-sent', { file: store.id, ...r });
+          this.journal.clear(store.id);
           if (r.result === 'conflict' && Notification.isSupported()) {
             new Notification({ title: `« ${e.name} » a été modifié par d'autres`, body: `Votre version est enregistrée sous « ${r.copyName} ». Rien n'est perdu.` }).show();
           }
