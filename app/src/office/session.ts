@@ -160,6 +160,7 @@ export class EditorSession {
   // ---------------------------------------------------------------- edit lock (twake-sync, ADR 016)
   private async takeLock() {
     if (this.lock || !(this.store instanceof MountStore)) return;
+    if (!(await this.store.item())) return; // (recovered after a crash, it may have another name, or another file may have its own)
     this.lock = await EditLock.begin({ local_path: this.store.mountPath }, (e, d) => this.log(e, d));
   }
   private async releaseLock() {
@@ -411,8 +412,7 @@ export class EditorSession {
     if (r.where === 'conflict-copy') {
       // The original changed on the server while we edited: our version is (now) in a conflict copy; the window goes
       // on with it (F.2 / F.3), never over the server version.
-      void this.continueOnCopy({ result: 'conflict', copyName: r.copyName, copyPath: r.copyPath },
-        r.retargeted ? { id: r.origId!, path: r.origPath } : { id: this.store.id, path: this.store.mountPath }, 'editing');
+      void this.continueOnCopy({ result: 'conflict', copyName: r.copyName, copyPath: r.copyPath }, { id: r.origId, path: r.origPath }, 'editing');
     } else {
       this.setUi({ saved: 'Enregistré sur cet ordinateur' });
       // Always local (preference) while online: the service uploads at once; if the server changed meanwhile, it
@@ -576,6 +576,7 @@ export class EditorSession {
     this.watchingUpload = true;
     try {
       const r = await this.store.waitServiceUpload((e, d) => this.log(e, d));
+      this.setUi({}); // (shows its name again: the document may have been renamed meanwhile)
       // (a save made meanwhile may have gone on with the copy already)
       if (r.result === 'conflict' && !this.closing && this.store.mountPath !== r.copyPath) await this.continueOnCopy(r, { id: this.store.id, path: this.store.mountPath }, 'editing');
     } catch (e) { this.log('watch-upload-failed', { error: String(e) }); }

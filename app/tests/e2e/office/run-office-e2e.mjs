@@ -3,7 +3,7 @@
 // files from the mount, the editors come from the stack's OnlyOffice 10.0.0, the container's network is really cut
 // (ip link set eth0 down). Platform-side actions that must work while the container is offline go through the
 // host-side helper (helper.mjs) via files in $OUT/rpc.
-// Scenarios (ONLY=a,b): assets online offline switch div lock crash recover fonts new
+// Scenarios (ONLY=a,b): assets online offline switch div lock crash recover fonts new rename
 // Screenshots: $OUT/screenshots/08-*.png
 import { _electron as electron } from '@playwright/test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -14,7 +14,7 @@ const OUT = process.env.OUT || '/out';
 const SHOTS = path.join(OUT, 'screenshots');
 const LOGS = path.join(OUT, 'logs');
 for (const d of [SHOTS, LOGS]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); }
-const ONLY = (process.env.ONLY || 'assets,online,offline,switch,div,lock,crash,recover,fonts,new').split(',').filter(Boolean);
+const ONLY = (process.env.ONLY || 'assets,online,offline,switch,div,lock,crash,recover,fonts,new,rename').split(',').filter(Boolean);
 const TOKEN = '/secrets/token.json';
 const tok = JSON.parse(fs.readFileSync(TOKEN, 'utf8'));
 const DATA = '/tmp/office-sync', CACHE = '/tmp/office-cache', MNT = '/mnt/twake-claire';
@@ -172,7 +172,8 @@ async function ctrlS(page) {
 // ---------------------------------------------------------------- setup
 const FILES = { 'Polices.docx': 'gen:fonts', 'Plan.docx': 'Plan de lancement.docx', 'Local.docx': 'Plan de lancement.docx', 'Budget.xlsx': 'Budget 2027.xlsx', 'Comite.pptx': 'Présentation comité.pptx',
   'Bascule.docx': 'Plan de lancement.docx', 'Divergence.docx': 'Plan de lancement.docx', 'Crash.docx': 'Plan de lancement.docx', 'Verrou.docx': 'Plan de lancement.docx',
-  'Reprise.docx': 'Plan de lancement.docx' };
+  'Reprise.docx': 'Plan de lancement.docx', 'Renommage.docx': 'Plan de lancement.docx', 'Place prise.docx': 'Plan de lancement.docx', 'Suppression.docx': 'Plan de lancement.docx',
+  'Remplacement.docx': 'Plan de lancement.docx' };
 let setup;
 try {
   setup = await rpc('setup', { folder: FOLDER, files: FILES });
@@ -610,7 +611,70 @@ async function scNew() {
   await closeApp();
 }
 
-const SC = { assets: scAssets, online: scOnline, offline: scOffline, switch: () => scSwitch(false), div: () => scSwitch(true), lock: scLock, crash: scCrash, recover: scRecover, fonts: scFonts, new: scNew };
+// Four windows are open and the network is cut. Here, a document gets another name and another file takes its former one;
+// another document is deleted; so is a third one, and another file takes its place. Another client renames the last one.
+// Each window and what is typed go on with its document, or with a conflict copy when another file has its place: no other
+// file is written over, and none comes back under a former name.
+async function scRename() {
+  const name = 'Renommage.docx', renamed = 'Renommage signé.docx', id = fid(name), a = M('ra'), b = M('rb'), c = M('rc'), d = M('rd'), e = M('re'), g = M('rg');
+  const taken = 'Place prise.docx', moved = 'Place prise, suite.docx', gone = 'Suppression.docx', replaced = 'Remplacement.docx';
+  await launch('rename');
+  await waitFor(() => office('online'), 15000);
+  for (const n of [name, taken, gone, replaced, 'Polices.docx']) fs.readFileSync(mp(n));
+  cutNetwork();
+  await waitFor(async () => !(await office('online')), 10000);
+  const open = async n => {
+    await office('open', { path: mp(n) });
+    const win = String((await waitMode(fid(n), 'local', 60000)).winId), page = await pageOf(Number(win));
+    await sleep(2000);
+    return { win, page };
+  };
+  const first = await open(taken);
+  fs.renameSync(mp(taken), mp(moved));
+  const other = fs.readFileSync(mp('Polices.docx'));
+  fs.writeFileSync(mp(taken), other);
+  await typeMarker(first.page, 'docx', `Renommé ici ${c}`, { first: true });
+  await ctrlS(first.page);
+  check('renommé ici, son ancien nom pris par un autre fichier : Ctrl+S → dans le document renommé, l\'autre fichier n\'est pas touché', textOf(mp(moved)).includes(c) && fs.readFileSync(mp(taken)).equals(other),
+    JSON.stringify({ [moved]: textOf(mp(moved)).includes(c), [taken]: fs.readFileSync(mp(taken)).equals(other) ? 'intact' : 'remplacé' }));
+  const second = await open(gone);
+  fs.rmSync(mp(gone));
+  await typeMarker(second.page, 'docx', `Supprimé ici ${d}`, { first: true });
+  await ctrlS(second.page);
+  check('supprimé ici pendant qu\'il est ouvert : Ctrl+S → il revient sous son nom', fs.existsSync(mp(gone)) && textOf(mp(gone)).includes(d));
+  const third = await open(replaced);
+  await typeMarker(third.page, 'docx', `Enregistré ${e}`, { first: true });
+  await ctrlS(third.page);
+  fs.rmSync(mp(replaced));
+  fs.writeFileSync(mp(replaced), other);
+  await typeMarker(third.page, 'docx', `Remplacé ici ${g}`);
+  await ctrlS(third.page);
+  const copies = fs.readdirSync(mp('')).filter(n => n.startsWith('Remplacement (conflit ')), [copy] = copies;
+  check('enregistré, puis supprimé ici et remplacé par un autre fichier : Ctrl+S → dans une copie de conflit, l\'autre fichier n\'est pas touché', copies.length === 1 && [e, g].every(m => textOf(mp(copy)).includes(m)) && fs.readFileSync(mp(replaced)).equals(other),
+    JSON.stringify({ copies, [replaced]: fs.readFileSync(mp(replaced)).equals(other) ? 'intact' : 'remplacé' }));
+  const { win, page } = await open(name);
+  await typeMarker(page, 'docx', `Enregistré ${a}`, { first: true });
+  await ctrlS(page);
+  await typeMarker(page, 'docx', `Pas encore ${b}`);
+  await sleep(800);
+  const r = await rpc('rename', { id, name: renamed });
+  const back = restoreNetwork();
+  const wins = [win, first.win, second.win, third.win];
+  let s = [];
+  await waitFor(async () => { s = await Promise.all(wins.map(w => office('state', w))); return s.every(x => ['online', 'error'].includes(x.mode)); }, 120000);
+  metrics.return_rename = Date.now() - back;
+  const files = await rpc('list', { dirId: setup.dirId }), told = s.map(x => `${x.mode}, « ${x.name} »`).join(' ; ');
+  check('renommé par un autre client pendant la coupure : au retour du réseau, la fenêtre repasse en collaboratif, sous le nouveau nom', r.status === 200 && s[0].mode === 'online' && s[0].name === renamed && s[0].fileId === id,
+    `${metrics.return_rename} ms ; ${told}`);
+  check('les trois autres aussi, chacune avec son document', [[s[1], moved], [s[2], gone], [s[3], copy]].every(([x, n]) => x.mode === 'online' && x.name === n && x.fileId === files.find(f => f.name === n)?.id), told);
+  const found = {};
+  for (const [n, markers] of [[renamed, [a, b]], [moved, [c]], [gone, [d]], [copy, [e, g]]]) { const f = files.find(x => x.name === n); found[n] = f ? (await rpc('check', { id: f.id, markers })).found : {}; }
+  const named = l => l.filter(n => /^(Renommage|Place prise|Suppression|Remplacement)/.test(n)).sort().join(', '), want = named([renamed, moved, taken, gone, replaced, copy]), there = named(files.map(f => f.name)), here = named(fs.readdirSync(mp('')));
+  check('les saisies, enregistrées ou non, sont sur la plateforme, chacune dans son document, sans fichier en plus', Object.values(found).every(f => Object.keys(f).length && Object.values(f).every(Boolean)) && there === want && here === want, JSON.stringify({ found, there, here }));
+  await closeApp();
+}
+
+const SC = { assets: scAssets, online: scOnline, offline: scOffline, switch: () => scSwitch(false), div: () => scSwitch(true), lock: scLock, crash: scCrash, recover: scRecover, fonts: scFonts, new: scNew, rename: scRename };
 if (setup) {
   for (const name of ONLY) {
     cur = name;

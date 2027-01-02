@@ -3,6 +3,7 @@
 //   setup     fresh folder /OTL-app-<stamp> with copies of the sample docx / xlsx / pptx
 //   check     downloads a file and reports its revision, author and which markers its text contains
 //   other     another client (API as claire) appends a paragraph to a docx (divergence case)
+//   rename    another client gives a file another name
 //   list      lists a folder (conflict copies, "(2)" copies)
 // RPC with the in-container test through files: <OUT>/rpc/<n>.req.json -> <n>.res.json. Stops on <OUT>/rpc/stop.
 // Usage: node tests/e2e/office/helper.mjs <out-dir> <token.json> <dataset dir>
@@ -71,6 +72,10 @@ const ops = {
       if (put.status === 412 && attempt < 5) { await sleep(1000); continue; }
       return { status: put.status, from: m.rev, rev: put.json?.data?.meta?.rev, fromUploadedBy: m.uploadedBy, attempt };
     }
+  },
+  async rename({ id, name }) {
+    const r = await api('PATCH', '/files/' + id, { body: JSON.stringify({ data: { type: 'io.cozy.files', id, attributes: { name } } }), headers: { 'Content-Type': 'application/vnd.api+json' } });
+    return { status: r.status, rev: r.json?.data?.meta?.rev };
   },
   async list({ dirId }) {
     const r = await api('GET', `/files/${dirId}?page[limit]=100`);

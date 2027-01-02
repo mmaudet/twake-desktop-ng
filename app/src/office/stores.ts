@@ -5,9 +5,10 @@
 //       sync service pulls the new versions into the mount (md5 check: nothing is sent back).
 //     - opened offline ("cold"): every save is written into the mount; the sync service uploads it with If-Match
 //       on the revision it was based on, and makes the conflict copy itself if the server changed meanwhile.
-//       Before each write the editor checks that the mount still holds the revision it opened: if the service
-//       pulled a newer server version meanwhile, writing would silently replace it, so the editor writes a
-//       conflict copy next to it instead.
+//       Before each write the editor looks for its document (item()): the file that has its id, wherever it is now,
+//       or else the one at its place if it has the content the edit was made from. It writes there if the mount still
+//       holds the revision it opened: if the service pulled a newer server version meanwhile, writing would silently
+//       replace it, so the editor writes a conflict copy next to it instead. Same for another file at that place.
 //     - after an online → local switch: saves stay in the journal (NOT in the mount) until the network is back:
 //       writing earlier would race the final save of our own OnlyOffice session (D2 bis) and make a false
 //       conflict. Back online: heuristic.ts decides; no divergence → the editor waits until the mount holds the
@@ -26,16 +27,16 @@ import path from 'node:path';
 import type { OfficeExt } from './engine';
 import { settleAndClassify } from './heuristic';
 import type { ReturnContext } from './heuristic';
-import { keepFresh, mountItem, waitFor, writeInMount } from './mount';
+import { findItem, keepFresh, mountItem, waitFor, writeInMount } from './mount';
 import type { MountItem } from './mount';
 import { conflictName, HttpError, md5b64 } from './platform';
 import type { FileMeta, PlatformApi } from './platform';
 
 export type SendBackResult = { result: 'uploaded'; rev: string } | { result: 'conflict'; copyName: string; copyPath?: string; copyId?: string };
 /** `retargeted`: the save went into OUR conflict copy (made by the service from a previous save, the original now
- *  holds the server version); the store now designates that copy. `origId`/`origPath`: the original. */
+ *  holds the server version; or by the editor); the store now designates that copy. `origId`/`origPath`: the original. */
 export type SaveResult = { where: 'mount' | 'journal' }
-  | { where: 'conflict-copy'; copyName: string; copyPath?: string; retargeted?: boolean; origId?: string; origPath?: string };
+  | { where: 'conflict-copy'; copyName: string; copyPath: string; retargeted?: boolean; origId: string; origPath: string };
 
 export interface DocumentStore {
   readonly kind: 'mount' | 'api';
@@ -74,6 +75,9 @@ export class MountStore implements DocumentStore {
   readonly ext: OfficeExt;
   /** md5 of the last content WE wrote into the mount (to tell our own upload from a pulled server change). */
   private lastWritten: string | null = null;
+  /** `id` is the one of the document. Not for a conflict copy the service does not know yet: it is still the one of the
+   *  original, which must not be looked for. */
+  private idKnown = true;
   /** The document has another id, name or place (`was`: the former ones), or another content. */
   onChange?: (was: { id: string; mountPath: string }) => void;
 
@@ -82,16 +86,22 @@ export class MountStore implements DocumentStore {
     this.ext = path.extname(mountPath).slice(1).toLowerCase() as OfficeExt;
   }
 
-  /** The file at its path. A document made here gets its id when it is sent: from then on `id` is that one. */
+  /** The document in the mount, null when it is not there. From then on, `id`, `mountPath` and `name` are the ones it
+   *  has now. Another file may be at its path: it is the document if it has the same id, or else the same content. */
   async item(): Promise<MountItem | null> {
     const p = this.mountPath, here = await mountItem(p);
-    return here?.md5 && here.id !== this.id && here.md5 === this.baseMd5 && p === this.mountPath ? this.follow(p, here) : here;
+    if (p === this.mountPath && here?.id === this.id) return here;
+    const found = this.idKnown ? await findItem(this.id) : null; // renamed or moved, here or on the platform
+    if (p !== this.mountPath) return this.item(); // (another call found it, or the store went on to our conflict copy)
+    if (found) return this.follow(found.path, found.item);
+    // A file made here gets its id when it is sent, and one saved after it was deleted is a new file.
+    return here?.md5 && here.md5 === this.baseMd5 ? this.follow(p, here) : null;
   }
 
   private follow(p: string, it: MountItem) {
     const was = { id: this.id, mountPath: this.mountPath };
     if (it.id !== this.id) this.baseRev = it.rev;
-    this.id = it.id; this.mountPath = p; this.name = path.basename(p);
+    this.id = it.id; this.mountPath = p; this.name = path.basename(p); this.idKnown = true;
     this.onChange?.(was);
     return it;
   }
@@ -100,7 +110,7 @@ export class MountStore implements DocumentStore {
    *  not know it yet. */
   retarget(p: string, it: MountItem | null) {
     if (it) { this.follow(p, it); return; }
-    this.mountPath = p; this.name = path.basename(p); this.baseRev = '';
+    this.mountPath = p; this.name = path.basename(p); this.baseRev = ''; this.idKnown = false;
   }
 
   async keepFresh(log: (e: string, d?: Record<string, unknown>) => void) {
@@ -152,14 +162,19 @@ export class MountStore implements DocumentStore {
     throw new Error('aucun nom libre pour la copie de conflit');
   }
 
+  /** Keeps our version in a new file next to the original. The service uploads it, and the window goes on with it. */
   private async writeConflictCopy(bytes: Uint8Array, who: string, log: (e: string, d?: Record<string, unknown>) => void) {
     const p = await this.freeConflictPath(who);
     await writeInMount(p, bytes);
-    this.baseMd5 = md5b64(bytes); // (the window goes on with it)
+    this.baseMd5 = this.lastWritten = md5b64(bytes);
     log('mount-conflict-copy', { path: p, bytes: bytes.length });
-    // The service uploads the new file: wait until it has a server id and is no longer pending (best effort).
-    await waitFor(() => mountItem(p), i => !!i && !toSend(i), 120000, 1000).catch(() => log('mount-conflict-copy-upload-slow', { path: p }));
     return p;
+  }
+
+  /** md5 of the file at its path, null when there is none. */
+  private async current(): Promise<string | null> {
+    try { return md5b64(new Uint8Array(await fs.promises.readFile(this.mountPath))); }
+    catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
   }
 
   /** Puts our version in the document. */
@@ -172,22 +187,23 @@ export class MountStore implements DocumentStore {
   async saveLocal(bytes: Uint8Array, origin: 'cold' | 'switched'): Promise<SaveResult> {
     if (origin === 'switched') return { where: 'journal' };
     const it = await this.item();
-    if (it && it.rev !== this.baseRev && !BUSY.includes(it.state)) {
-      const current = md5b64(new Uint8Array(await fs.promises.readFile(this.mountPath)));
-      if (current === this.baseMd5) this.baseRev = it.rev; // our previous save, uploaded meanwhile, or a tag set on the platform
+    // Another revision there, or not the document (none, or another file): never written over without a look.
+    if (!it || (it.rev !== this.baseRev && !BUSY.includes(it.state))) {
+      const current = await this.current();
+      if (current === null || current === this.baseMd5) this.baseRev = it?.rev ?? ''; // our previous save, uploaded meanwhile, or a tag set on the platform
       else if (current !== md5b64(bytes)) {
+        const orig = { origId: this.id, origPath: this.mountPath };
         // Our previous save met a server change (edit lock: the service held it back, then made the conflict copy
         // of OUR version when we saved): we keep editing our version, i.e. that copy, never the original.
         const ours = this.lastWritten ? await this.findCopyWith(this.lastWritten) : null;
         if (ours) {
-          const orig = { id: this.id, path: this.mountPath };
           this.retarget(ours, await mountItem(ours));
           await this.write(bytes);
-          return { where: 'conflict-copy', copyName: this.name, copyPath: ours, retargeted: true, origId: orig.id, origPath: orig.path };
+          return { where: 'conflict-copy', copyName: this.name, copyPath: ours, retargeted: true, ...orig };
         }
         // The service pulled a newer server version into the mount while we edited: never overwrite it.
         const c = await this.writeConflictCopy(bytes, '', () => {});
-        return { where: 'conflict-copy', copyName: path.basename(c), copyPath: c };
+        return { where: 'conflict-copy', copyName: path.basename(c), copyPath: c, ...orig };
       }
     }
     await this.write(bytes);
@@ -210,12 +226,20 @@ export class MountStore implements DocumentStore {
       forceSaveRead: async () => { await this.api.download(this.id); },
       log,
     });
-    if (d.change === 'modified-by-others') { const c = await this.writeConflictCopy(bytes, who, log); return { result: 'conflict', copyName: path.basename(c), copyPath: c }; }
+    const conflict = async () => {
+      const c = await this.writeConflictCopy(bytes, who, log);
+      return { result: 'conflict' as const, copyName: path.basename(c), copyPath: c };
+    };
+    if (d.change === 'modified-by-others') {
+      await this.item(); // the copy goes next to it, under its present name
+      return conflict();
+    }
     // Our own session's final save (or nothing) is the current version: wait for the service to pull it into the
     // mount, so that our write is based on it (If-Match = current revision).
     try {
       await waitFor(() => this.item(), i => !!i && i.rev === d.current.rev, 60000, 500);
     } catch { log('mount-behind-server', { want: d.current.rev }); /* written anyway: the service will see a 412 → conflict copy, nothing lost */ }
+    if (!(await this.item()) && await mountItem(this.mountPath)) return conflict(); // it was deleted, and another file has its name
     this.baseRev = d.current.rev;
     await this.write(bytes);
     log('mount-written', { path: this.mountPath, bytes: bytes.length, base: d.current.rev });
@@ -226,17 +250,25 @@ export class MountStore implements DocumentStore {
   async waitServiceUpload(log: (e: string, d?: Record<string, unknown>) => void): Promise<SendBackResult> {
     const ours = this.lastWritten ?? md5b64(new Uint8Array(await fs.promises.readFile(this.mountPath)));
     const t0 = Date.now();
-    const dir = path.dirname(this.mountPath), stem = this.name.replace(/\.[^.]+$/, '');
     // The service kept our content in a conflict copy (server changed meanwhile): it appears next to the original.
     const newCopy = async () => {
       const withOurs = await this.findCopyWith(ours);
-      if (withOurs) return path.basename(withOurs);
-      return fs.readdirSync(dir).filter(n => n.startsWith(`${stem} (conflit `))
-        .map(n => ({ n, t: fs.statSync(path.join(dir, n)).mtimeMs })).filter(c => c.t >= t0 - 120000).sort((a, b) => b.t - a.t)[0]?.n;
+      if (withOurs) return withOurs;
+      const dir = path.dirname(this.mountPath), stem = this.name.replace(/\.[^.]+$/, '');
+      return fs.readdirSync(dir).filter(n => n.startsWith(`${stem} (conflit `)).map(n => path.join(dir, n))
+        .map(p => ({ p, t: fs.statSync(p).mtimeMs })).filter(c => c.t >= t0 - 120000).sort((a, b) => b.t - a.t)[0]?.p;
+    };
+    const conflict = (copyPath: string) => {
+      log('mount-upload-conflict', { copy: path.basename(copyPath), ms: Date.now() - t0 });
+      return { result: 'conflict' as const, copyName: path.basename(copyPath), copyPath };
     };
     while (Date.now() - t0 < 300000) {
       const it = await this.item();
-      if (it && !toSend(it)) {
+      if (!it) {
+        // A document made here, whose name was taken on the platform: the service gave it another one and has sent it.
+        const copy = await this.findCopyWith(ours).catch(() => null);
+        if (copy) return conflict(copy);
+      } else if (!toSend(it)) {
         try {
           const meta = await this.api.meta(this.id);
           if (meta.md5 === ours) {
@@ -246,7 +278,7 @@ export class MountStore implements DocumentStore {
           }
         } catch (e) { log('meta-failed', { error: String(e) }); }
         const copy = it.state === 'conflict' || Date.now() - t0 > 5000 ? await newCopy() : undefined;
-        if (copy) { log('mount-upload-conflict', { copy, ms: Date.now() - t0 }); return { result: 'conflict', copyName: copy, copyPath: path.join(dir, copy) }; }
+        if (copy) return conflict(copy);
       }
       await new Promise(r => setTimeout(r, 1000));
     }

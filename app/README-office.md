@@ -264,6 +264,16 @@ lui donne un identifiant à lui (`tmp-…`), que la plateforme ne connaît pas. 
 en ligne, même si le service le dit déjà en conflit, puis continue avec l'identifiant de la plateforme. Le journal suit
 (`MountStore.item`, `Journal.follow`).
 
+**Document renommé, rangé ailleurs ou supprimé pendant qu'il est ouvert**, sur ce poste ou sur la plateforme : avant chaque
+enregistrement et au retour du réseau, l'éditeur cherche où est son document (`MountStore.item`).
+
+1. Le fichier qui a son identifiant, où qu'il soit (`item.info {id}` → `local_path`) : l'enregistrement va là, le titre de la
+   fenêtre change et le journal suit.
+2. Sinon, le fichier qui est à sa place, s'il a exactement le contenu dont part l'édition.
+3. Sinon, ce n'est plus le document. Un autre fichier placé sous l'ancien nom n'est jamais remplacé : la saisie va dans une
+   copie de conflit, à côté, et la fenêtre continue dans cette copie. S'il n'y a plus rien à cette place, la corbeille Twake
+   comprise, le document y revient.
+
 ## 7. Journal anti-plantage
 
 `<userData>/office/journal/<id>/` (700) : `entry.json` (fichier, magasin, origine, révision de départ, md5 du dernier
@@ -295,7 +305,9 @@ envoyer) → envoyé en tâche de fond dès que la plateforme répond. Effacé u
   (date locale), auteur (« Modifié par »), règle x2t, attributs étendus, format interne ; avec un faux service :
   `item.info`, verrou (bail renouvelé, `edit.end`), « garder à jour » seulement pour un contenu en cache, enregistrement
   qui suit la copie de conflit du service (F.3), refus d'ouvrir hors ligne sans fichier dans le dossier Twake Drive (F.1) ;
-  document créé sur ce poste puis envoyé ; nouvelle révision du même contenu, aussi après un plantage. `office-engines.test.ts` (2026-12-22) :
+  document créé sur ce poste puis envoyé, renommé, rangé ailleurs ou supprimé pendant qu'il est ouvert, un autre fichier
+  sous son ancien nom ; nouvelle révision du même contenu, aussi après un plantage ; fenêtre passée sur notre copie de
+  conflit. `office-engines.test.ts` (2026-12-22) :
   registre et sélection du moteur (réglage, moteur de la plateforme, défaut, noms inconnus), reconnaissance d'une
   session OnlyOffice, réponses propres à l'adaptateur OnlyOffice derrière `OfficeEngine`.
 - Service : `ONLY=editlock tests/core/run.sh` (`tests/core/editlock-in-container.sh`, claire) : `item.info`, verrou
@@ -308,10 +320,13 @@ envoyer) → envoyé en tâche de fond dès que la plateforme répond. Effacé u
   que l'éditeur local charge Carlito, Caladea, Liberation Sans / Serif / Mono depuis le jeu de l'application et que le
   nombre de pages est le même qu'en ligne (captures `08-13-polices-en-ligne.png`, `08-14-polices-libres-hors-ligne.png`).
   Scénario `new` (2027-01-02) : « Nouveau document » du lanceur, avec le réseau puis sans. Scénario `recover`
-  (2027-01-02) : document enregistré sans réseau, application plantée, réseau revenu avant la récupération.
+  (2027-01-02) : document enregistré sans réseau, application plantée, réseau revenu avant la récupération. Scénario
+  `rename` (2027-01-02) : quatre documents ouverts pendant une coupure, l'un renommé ici et son ancien nom pris par un
+  autre fichier, un autre supprimé ici, un autre supprimé ici et remplacé par un autre fichier, le dernier renommé par un
+  autre client.
   Côté hôte, `helper.mjs` garde le réseau (copies de test, vérifications, « autre client »). Jeton de claire dans
   `~/.config/tdesk/office-e2e/` (700), monté en lecture seule.
-  `ONLY=assets,online,offline,switch,div,lock,crash,recover,fonts,new`.
+  `ONLY=assets,online,offline,switch,div,lock,crash,recover,fonts,new,rename`.
 
 ## 10. Limites, pas fait
 
@@ -331,6 +346,15 @@ envoyer) → envoyé en tâche de fond dès que la plateforme répond. Effacé u
   `edit.begin`/`edit.end` et `cache.keep_fresh` (même code, `twake_core::editlock`), voir § 12.
 - « Comparer » (maquette, divergence) : pas fait. « Forcer le mode local pour ce document » : pas fait (seulement la
   préférence globale).
+- Document renommé pendant qu'il est ouvert en collaboratif : le titre de la fenêtre peut garder l'ancien nom jusqu'à la
+  prochaine ouverture. Le document, lui, est le bon.
+- Étiquette ou renommage fait ailleurs pendant une bascule : au retour, l'heuristique ne compare que les révisions et fait
+  une copie de conflit. Rien n'est perdu.
+- Document créé ici, envoyé puis renommé entre deux questions de l'éditeur au service : l'enregistrement suivant remet un
+  fichier sous l'ancien nom. Rien n'est perdu.
+- Windows : juste après un renommage ou une suppression dans l'Explorateur, le service répond encore « toujours là »
+  jusqu'à son parcours suivant (1 à 2 s). Un enregistrement dans cet intervalle peut remettre un fichier sous l'ancien
+  nom. Lu dans le code, pas essayé.
 - Windows : voir § 12 (parité vérifiée le 2026-12-16 ; bascule, xlsx/pptx, « toujours en local », récupération après
   plantage vérifiées le même jour au soir). macOS : rien.
 - Jetons : l'éditeur lit le jeton d'accès de l'application (`SecretStore`) ; pas de rafraîchissement sur 401 (lot

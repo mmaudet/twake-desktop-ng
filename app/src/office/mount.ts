@@ -61,6 +61,12 @@ export async function localPathOf(id: string): Promise<string | null> {
   return it?.local_path ?? null;
 }
 
+/** Item `id` where it is in the Drive folder. Null for one in the trash: it keeps a path for the service, with no file. */
+export async function findItem(id: string): Promise<{ path: string; item: MountItem } | null> {
+  const p = await localPathOf(id), item = p ? await mountItem(p) : null;
+  return p && item?.id === id ? { path: p, item } : null;
+}
+
 let getfattrMissing = false;
 export async function xattrItem(p: string): Promise<MountItem | null> {
   let attrs: Partial<MountItem> = {};

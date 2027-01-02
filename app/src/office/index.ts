@@ -14,7 +14,7 @@ import { ENGINES } from './engines';
 import { OFFICE_IPC } from './ipc';
 import { Journal } from './journal';
 import type { JournalEntry } from './journal';
-import { drivePathOf, localPathOf, mountItem } from './mount';
+import { drivePathOf, findItem, localPathOf, mountItem } from './mount';
 import { PlatformApi } from './platform';
 import type { AccountProvider, FileMeta } from './platform';
 import { allSchemes, detectEngine, selectEngine } from './registry';
@@ -185,6 +185,7 @@ export class OfficeManager {
   async resolve(t: OpenTarget): Promise<DocumentStore> {
     const mp = this.d.mountPoint();
     let p = t.path;
+    if (p && t.id && (await mountItem(p))?.id !== t.id) p = (await findItem(t.id))?.path ?? p; // it has another name or folder now
     if (!p && t.drivePath && fs.existsSync(mp)) p = path.join(mp, t.drivePath);
     // By id: a file of the Twake Drive folder of this computer is always handled through the sync service (F.1: the
     // editor uploads itself only for a document that has no file here).

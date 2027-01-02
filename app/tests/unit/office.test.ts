@@ -2,10 +2,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { classifyServerChange, settleAndClassify } from '../../src/office/heuristic';
 import { Journal } from '../../src/office/journal';
-import { drivePathOf, EditLock, keepFresh, parseGetfattr, setSyncService } from '../../src/office/mount';
+import { drivePathOf, EditLock, keepFresh, mountItem, parseGetfattr, setSyncService } from '../../src/office/mount';
 import { ApiStore, MountStore } from '../../src/office/stores';
 import { AssetCache, assetPath, parseApiJs, parseFontFiles } from '../../src/office/engines/onlyoffice/assets';
 import { binContains, internalFormatOf } from '../../src/office/engines/onlyoffice/format';
@@ -224,7 +224,8 @@ describe('helpers', () => {
 
 // Office editor <-> sync service (ADR 016; Ben's decisions B.3, B.4, F.1, F.3 of 2026-12-15), with a fake service.
 describe('editor and sync service', () => {
-  type Item = { id: string; rev: string; state: string };
+  /** `trashed`: known by its id only, with a path where there is nothing. */
+  type Item = { id: string; rev: string; state: string; trashed?: boolean };
   const fake = (items: Record<string, Item>) => {
     const calls: [string, Record<string, unknown>][] = [];
     /** A conflict copy the editor makes is sent at once. */
@@ -233,8 +234,8 @@ describe('editor and sync service', () => {
       call: async (m, p) => {
         calls.push([m, p]);
         const at = (p.local_path ?? Object.keys(items).find(k => items[k].id === p.id)) as string, it = items[at] ?? copy(at);
-        if (!it) throw Object.assign(new Error('no such item'), { code: -32004 });
-        if (m === 'item.info') return { ...it, held_rev: null, md5: fs.existsSync(at) ? md5b64(fs.readFileSync(at)) : null };
+        if (!it || (p.local_path && it.trashed)) throw Object.assign(new Error('no such item'), { code: -32004 });
+        if (m === 'item.info') return { ...it, local_path: at, held_rev: null, md5: fs.existsSync(at) ? md5b64(fs.readFileSync(at)) : null };
         if (m === 'edit.begin') return { id: it.id, rev: it.rev, locked: true };
         if (m === 'edit.end') return { id: it.id, released: true, held_rev: '3-held' };
         if (m === 'cache.keep_fresh') return { id: it.id, until: 1 };
@@ -334,6 +335,85 @@ describe('editor and sync service', () => {
     setSyncService(null);
   });
 
+  it('renamed or moved while it is open: the edit goes on there, and nothing comes back at the old place', async () => {
+    const dir = tmp(), P = path.join(dir, 'Plan.docx'), Q = path.join(dir, 'Archives', 'Plan final.docx'), R = path.join(dir, 'Plan signé.docx'), told: string[] = [];
+    fs.mkdirSync(path.dirname(Q));
+    fs.writeFileSync(P, 'v1');
+    const items: Record<string, Item> = { [P]: { id: 'P', rev: '1-p', state: 'cached' } };
+    fake(items);
+    const move = (from: string, to: string, rev: string) => { fs.renameSync(from, to); delete items[from]; items[to] = { id: 'P', rev, state: 'cached' }; };
+    const api = { meta: async () => ({ ...meta('4-p'), md5: md5b64(Buffer.from('mine')) }) } as unknown as PlatformApi;
+    const s = new MountStore(P, 'P', '1-p', MIME, api);
+    s.onChange = was => { if (was.mountPath !== s.mountPath) told.push(s.mountPath); };
+    await s.readOffline();
+    move(P, Q, '2-p');
+    expect((await Promise.all([s.item(), s.item()])).map(i => i?.rev)).toEqual(['2-p', '2-p']);
+    expect(await s.saveLocal(Buffer.from('mine'), 'cold')).toEqual({ where: 'mount' });
+    expect([s.mountPath, s.name, fs.readFileSync(Q, 'utf8')]).toEqual([Q, 'Plan final.docx', 'mine']);
+    // Once more, while the service sends it (network back).
+    items[Q].state = 'pending';
+    setTimeout(() => move(Q, R, '3-p'), 100);
+    expect(await s.sendBack(null, { baseRev: '1-p', switched: false, cutAt: null, aloneAtCut: null }, 'Claire', () => {})).toEqual({ result: 'uploaded', rev: '4-p' });
+    expect([told, fs.readdirSync(dir).sort(), fs.readdirSync(path.dirname(Q))]).toEqual([[Q, R], ['Archives', 'Plan signé.docx'], []]);
+    setSyncService(null);
+  });
+
+  it('another file put under its former name is not taken for the document, and never written over', async () => {
+    const dir = tmp(), P = path.join(dir, 'Plan.docx'), Q = path.join(dir, 'Plan final.docx'), text = (p: string) => fs.readFileSync(p, 'utf8');
+    fs.writeFileSync(P, 'v1');
+    const items: Record<string, Item> = { [P]: { id: 'P', rev: '1-p', state: 'cached' } };
+    fake(items);
+    const s = new MountStore(P, 'P', '1-p', MIME, noApi);
+    await s.readOffline();
+    fs.renameSync(P, Q); items[Q] = { ...items[P], state: 'pending' };
+    fs.writeFileSync(P, 'other'); items[P] = { id: 'tmp-2', rev: '', state: 'pending' };
+    expect(await s.saveLocal(Buffer.from('mine 1'), 'cold')).toEqual({ where: 'mount' });
+    expect([s.name, text(Q), text(P)]).toEqual(['Plan final.docx', 'mine 1', 'other']);
+    // The same after it was deleted: nowhere else to go on.
+    fs.rmSync(Q); items[path.join(dir, '.trash', 'Plan final.docx')] = { ...items[Q], trashed: true };
+    fs.writeFileSync(Q, 'other 2'); items[Q] = { id: 'O', rev: '1-o', state: 'cached' };
+    const copy = await s.saveLocal(Buffer.from('mine 2'), 'cold') as { where: string; copyPath: string };
+    expect([copy.where, text(copy.copyPath), text(Q), s.id]).toEqual(['conflict-copy', 'mine 2', 'other 2', 'P']);
+    setSyncService(null);
+  });
+
+  it('once our version is in a conflict copy, the next save goes there too, and the network back sends that copy', async () => {
+    const P = path.join(tmp(), 'Plan.docx'), items: Record<string, Item> = {}, text = (p: string) => fs.readFileSync(p, 'utf8');
+    fake(items);
+    const api = { meta: async (id: string) => ({ ...meta('1-c'), md5: md5b64(fs.readFileSync(id)) }) } as unknown as PlatformApi; // (the id of a copy is its path)
+    for (const again of [false, true]) {
+      fs.writeFileSync(P, 'v1'); items[P] = { id: 'P', rev: '1-p', state: 'cached' };
+      const s = new MountStore(P, 'P', '1-p', MIME, api);
+      await s.saveLocal(Buffer.from('mine 1'), 'cold');
+      fs.writeFileSync(P, 'other'); items[P] = { id: 'O', rev: '1-o', state: 'cached' };
+      const saved = await s.saveLocal(Buffer.from('mine 2'), 'cold'), { copyPath } = saved as { copyPath: string };
+      expect(saved).toMatchObject({ where: 'conflict-copy', origId: 'P', origPath: P });
+      if (again) expect(await s.saveLocal(Buffer.from('mine 3'), 'cold')).toEqual({ ...saved, retargeted: true });
+      else s.retarget(copyPath, await mountItem(copyPath));
+      expect(await s.sendBack(null, { baseRev: '', switched: false, cutAt: null, aloneAtCut: null }, 'Claire', () => {})).toEqual({ result: 'uploaded', rev: '1-c' });
+      expect([text(P), text(copyPath)]).toEqual(['other', again ? 'mine 3' : 'mine 2']);
+    }
+    setSyncService(null);
+  });
+
+  it('deleted while it is open: the next save brings it back under its name, and the window goes on with this new file', async () => {
+    const dir = tmp(), P = path.join(dir, 'Plan.docx'), asked: string[] = [], ids: string[] = [];
+    fs.writeFileSync(P, 'v1');
+    const items: Record<string, Item> = { [P]: { id: 'P', rev: '1-p', state: 'cached' } };
+    fake(items);
+    const api = { meta: async (id: string) => { asked.push(id); return { ...meta('1-n'), md5: md5b64(fs.readFileSync(P)) }; } } as unknown as PlatformApi;
+    const s = new MountStore(P, 'P', '1-p', MIME, api);
+    s.onChange = was => { if (was.id !== s.id) ids.push(was.id, s.id); };
+    fs.rmSync(P); delete items[P]; items[path.join(dir, '.trash', 'Plan.docx')] = { id: 'P', rev: '2-p', state: 'cached', trashed: true };
+    expect(await s.saveLocal(Buffer.from('mine'), 'cold')).toEqual({ where: 'mount' });
+    expect([s.mountPath, fs.readFileSync(P, 'utf8')]).toEqual([P, 'mine']);
+    items[P] = { id: 'tmp-3', rev: '', state: 'pending' };
+    setTimeout(() => { items[P] = { id: 'N', rev: '1-n', state: 'cached' }; }, 100);
+    expect(await s.sendBack(null, { baseRev: '1-p', switched: false, cutAt: null, aloneAtCut: null }, 'Claire', () => {})).toEqual({ result: 'uploaded', rev: '1-n' });
+    expect([asked, ids, s.baseRev]).toEqual([['N'], ['P', 'tmp-3', 'tmp-3', 'N'], '1-n']);
+    setSyncService(null);
+  });
+
   it('a document made here is asked to the platform once it is sent, under the id it got there', async () => {
     const P = path.join(tmp(), 'Nouveau.docx'), asked: string[] = [], sent: string[][] = [];
     fs.writeFileSync(P, 'new');
@@ -351,6 +431,53 @@ describe('editor and sync service', () => {
     fs.writeFileSync(P, 'theirs'); items[P] = { id: 'N', rev: '2-n', state: 'cached' };
     for (const s of [a, c]) expect(await s.saveLocal(Buffer.from('mine'), 'cold')).toMatchObject({ where: 'conflict-copy' });
     expect(fs.readFileSync(P, 'utf8')).toBe('theirs');
+    setSyncService(null);
+  });
+
+  it('its name was taken on the platform: the window goes on with our document, not with the other one', async () => {
+    const dir = tmp(), P = path.join(dir, 'Note.docx'), C = path.join(dir, conflictName('Note.docx', 'Claire')), text = (p: string) => fs.readFileSync(p, 'utf8');
+    fs.writeFileSync(P, 'new');
+    const items: Record<string, Item> = { [P]: { id: 'tmp-1', rev: '', state: 'pending' } };
+    fake(items);
+    const open = () => new MountStore(P, 'tmp-1', '', MIME, noApi), seen = open(), missed = open(), unsaved = open();
+    for (const s of [seen, missed, unsaved]) { await s.readOffline(); expect(await s.saveLocal(Buffer.from('mine 1'), 'cold')).toEqual({ where: 'mount' }); }
+    // The service gives our file another name, and the file of the platform comes here; it sends ours a moment later.
+    fs.renameSync(P, C); items[C] = items[P];
+    fs.writeFileSync(P, 'theirs'); items[P] = { id: 'O', rev: '1-o', state: 'cached' };
+    expect([(await seen.item())?.id, seen.mountPath]).toEqual(['tmp-1', C]);
+    items[C] = { id: 'N', rev: '1-n', state: 'cached' };
+    expect([(await seen.item())?.id, seen.id, seen.mountPath]).toEqual(['N', 'N', C]);
+    expect(await missed.sendBack(null, { baseRev: '', switched: false, cutAt: null, aloneAtCut: null }, 'Claire', () => {})).toEqual({ result: 'conflict', copyName: path.basename(C), copyPath: C });
+    expect(await unsaved.saveLocal(Buffer.from('mine 2'), 'cold')).toMatchObject({ where: 'conflict-copy', retargeted: true, copyPath: C });
+    expect([missed.id, unsaved.id, text(P), text(C), fs.readdirSync(dir).length]).toEqual(['tmp-1', 'N', 'theirs', 'mine 2', 2]);
+    setSyncService(null);
+  });
+
+  it('after an online → local switch, a document deleted meanwhile does not take the place of another one', async () => {
+    const dir = tmp(), P = path.join(dir, 'Plan.docx'), ctx = { baseRev: '1-p', switched: true, cutAt: 0, aloneAtCut: true };
+    fs.writeFileSync(P, 'other');
+    fake({ [P]: { id: 'O', rev: '1-o', state: 'cached' } });
+    const api = { meta: async () => meta('1-p'), download: async () => new Uint8Array() } as unknown as PlatformApi;
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2027, 0, 2, 12) });
+    const clock = setInterval(() => vi.setSystemTime(Date.now() + 30_000), 50); // (it waits a minute for the document)
+    try {
+      const s = new MountStore(P, 'P', '1-p', MIME, api, md5b64(Buffer.from('v1')));
+      expect(await s.sendBack(Buffer.from('mine'), ctx, 'Claire', () => {})).toMatchObject({ result: 'conflict', copyName: conflictName('Plan.docx', 'Claire') });
+      expect(fs.readFileSync(P, 'utf8')).toBe('other');
+    } finally { clearInterval(clock); vi.useRealTimers(); setSyncService(null); }
+  });
+
+  it('once the window edits our conflict copy, a late answer about the original does not bring it back there', async () => {
+    const C = '/m/Plan (conflit Claire 2027-01-02).docx', open = () => new MountStore('/m/Plan.docx', 'P', '1-p', MIME, noApi);
+    const copy = { id: 'tmp-1', rev: '', state: 'pending' }, items: Record<string, Item> = { '/m/Plan.docx': { id: 'P', rev: '1-p', state: 'cached' } };
+    fake(items);
+    const a = open(), b = open();
+    b.retarget(C, null); // the service does not know it yet
+    expect([await b.item(), b.mountPath]).toEqual([null, C]);
+    items[C] = copy;
+    const asked = a.item();
+    a.retarget(C, copy); // while the original is being asked for
+    expect([(await asked)?.id, a.id]).toEqual(['tmp-1', 'tmp-1']);
     setSyncService(null);
   });
 
