@@ -20,6 +20,7 @@ export interface JournalEntry {
   mountPath?: string;
   origin: 'cold' | 'switched';
   baseRev: string;
+  baseMd5?: string;
   cutAt: number | null;
   aloneAtCut: boolean | null;
   state: 'editing' | 'pending';

@@ -382,7 +382,7 @@ export class EditorSession {
     this.origin = origin;
     if (origin === 'cold' || !this.h.journal.entry(this.store.id)) {
       this.h.journal.begin({ fileId: this.store.id, name: this.store.name, ext: this.store.ext, mime: this.store.mime, store: this.store.kind, mountPath: this.store.mountPath,
-        origin, baseRev: this.store.baseRev, cutAt: null, aloneAtCut: null }, c.media);
+        origin, baseRev: this.store.baseRev, baseMd5: this.store.baseMd5, cutAt: null, aloneAtCut: null }, c.media);
     } else this.h.journal.addMedia(this.store.id, c.media);
     this.hostInfo = { mode: 'local', title: this.store.name, ext: this.store.ext, ...this.h.engine.localPageInfo({ key, ext: this.store.ext }, url, build),
       key, media: Object.keys(c.media), userName: this.h.userName(), ui: this.ui, credit: this.credit(), editorScript: this.h.engine.editorScript };
@@ -522,7 +522,7 @@ export class EditorSession {
 
           this.h.journal.clear(orig.id);
           this.h.journal.begin({ fileId: store.id, name: store.name, ext: store.ext, mime: store.mime, store: 'mount', mountPath: store.mountPath,
-            origin: 'cold', baseRev: store.baseRev, cutAt: null, aloneAtCut: null }, this.allMedia());
+            origin: 'cold', baseRev: store.baseRev, baseMd5: store.baseMd5, cutAt: null, aloneAtCut: null }, this.allMedia());
           this.h.journal.update(store.id, { state: 'editing', pid: process.pid });
         }
       }

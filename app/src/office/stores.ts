@@ -46,6 +46,8 @@ export interface DocumentStore {
   readonly mountPath?: string;
   /** Revision the local content is based on (cold open). */
   baseRev: string;
+  /** Mount: the content the edits are made from, the last one read or written there. */
+  baseMd5?: string;
   /** Content to open offline, and when it was last saved. */
   readOffline(opts?: { offline?: boolean }): Promise<{ bytes: Uint8Array; rev: string; savedAt: Date | null }>;
   /** Called when opened online: remember the content as the offline fallback (ApiStore only). */
@@ -68,8 +70,10 @@ export class MountStore implements DocumentStore {
   readonly ext: OfficeExt;
   /** md5 of the last content WE wrote into the mount (to tell our own upload from a pulled server change). */
   private lastWritten: string | null = null;
+  /** The document has another content in the mount. */
+  onChange?: () => void;
 
-  constructor(public mountPath: string, public id: string, public baseRev: string, readonly mime: string, private readonly api: PlatformApi) {
+  constructor(public mountPath: string, public id: string, public baseRev: string, readonly mime: string, private readonly api: PlatformApi, public baseMd5?: string) {
     this.name = path.basename(mountPath);
     this.ext = path.extname(mountPath).slice(1).toLowerCase() as OfficeExt;
   }
@@ -110,6 +114,7 @@ export class MountStore implements DocumentStore {
     // Offline and not on this device: say so at once (Windows would wait for the network timeout before refusing).
     if (opts.offline && (await this.item())?.available === false) throw Object.assign(new Error('not available offline'), { code: 'EIO' });
     const bytes = await fs.promises.readFile(this.mountPath); // EIO if never downloaded (not available offline)
+    this.baseMd5 = md5b64(bytes);
     const it = await this.item();
     if (it) this.baseRev = it.rev;
     return { bytes: new Uint8Array(bytes), rev: this.baseRev, savedAt: fs.statSync(this.mountPath).mtime };
@@ -134,10 +139,18 @@ export class MountStore implements DocumentStore {
   private async writeConflictCopy(bytes: Uint8Array, who: string, log: (e: string, d?: Record<string, unknown>) => void) {
     const p = await this.freeConflictPath(who);
     await writeInMount(p, bytes);
+    this.baseMd5 = md5b64(bytes); // (the window goes on with it)
     log('mount-conflict-copy', { path: p, bytes: bytes.length });
     // The service uploads the new file: wait until it has a server id and is no longer pending (best effort).
     await waitFor(() => mountItem(p), i => !!i && !BUSY.includes(i.state) && !/^tmp/.test(i.id), 120000, 1000).catch(() => log('mount-conflict-copy-upload-slow', { path: p }));
     return p;
+  }
+
+  /** Puts our version in the document. */
+  private async write(bytes: Uint8Array) {
+    await writeInMount(this.mountPath, bytes);
+    this.baseMd5 = this.lastWritten = md5b64(bytes);
+    this.onChange?.();
   }
 
   async saveLocal(bytes: Uint8Array, origin: 'cold' | 'switched'): Promise<SaveResult> {
@@ -145,7 +158,7 @@ export class MountStore implements DocumentStore {
     const it = await this.item();
     if (it && it.rev && this.baseRev && it.rev !== this.baseRev && !BUSY.includes(it.state)) {
       const current = md5b64(new Uint8Array(await fs.promises.readFile(this.mountPath)));
-      if (current === this.lastWritten) this.baseRev = it.rev; // our previous save, uploaded by the service meanwhile
+      if (current === this.baseMd5) this.baseRev = it.rev; // our previous save, uploaded meanwhile, or a tag set on the platform
       else if (current !== md5b64(bytes)) {
         // Our previous save met a server change (edit lock: the service held it back, then made the conflict copy
         // of OUR version when we saved): we keep editing our version, i.e. that copy, never the original.
@@ -154,8 +167,7 @@ export class MountStore implements DocumentStore {
           const orig = { id: this.id, path: this.mountPath };
           const ci = await mountItem(ours);
           this.retarget(ours, ci?.id ?? this.id, ci?.rev ?? '');
-          await writeInMount(ours, bytes);
-          this.lastWritten = md5b64(bytes);
+          await this.write(bytes);
           return { where: 'conflict-copy', copyName: this.name, copyPath: ours, retargeted: true, origId: orig.id, origPath: orig.path };
         }
         // The service pulled a newer server version into the mount while we edited: never overwrite it.
@@ -163,8 +175,7 @@ export class MountStore implements DocumentStore {
         return { where: 'conflict-copy', copyName: path.basename(c), copyPath: c };
       }
     }
-    await writeInMount(this.mountPath, bytes);
-    this.lastWritten = md5b64(bytes);
+    await this.write(bytes);
     return { where: 'mount' };
   }
 
@@ -191,8 +202,7 @@ export class MountStore implements DocumentStore {
       await waitFor(() => this.item(), i => !!i && i.rev === d.current.rev, 60000, 500);
     } catch { log('mount-behind-server', { want: d.current.rev }); /* written anyway: the service will see a 412 → conflict copy, nothing lost */ }
     this.baseRev = d.current.rev;
-    await writeInMount(this.mountPath, bytes);
-    this.lastWritten = md5b64(bytes);
+    await this.write(bytes);
     log('mount-written', { path: this.mountPath, bytes: bytes.length, base: d.current.rev });
     return this.waitServiceUpload(log);
   }

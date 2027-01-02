@@ -251,7 +251,7 @@ Un document n'est jamais envoyé deux fois ni écrasé, parce qu'**il n'a qu'un 
 | Situation | Qui écrit sur la plateforme | Ce que fait l'éditeur |
 |---|---|---|
 | Fichier du dossier Twake Drive, **en ligne** | le Document Server (rappel `/office/callback`) | n'écrit **rien** dans le dossier Twake Drive ; le service rapatrie les versions (md5 : rien ne repart). Document dont le contenu est en cache : marqué « garder à jour » (`cache.keep_fresh`, 7 jours, à l'ouverture et à la fermeture), le service télécharge aussitôt chaque version du DS dans le cache et ne l'évince pas (B.4) |
-| Fichier du dossier Twake Drive, **édité en local** (ouvert hors ligne, préférence « toujours en local », récupération) | le **service** (`If-Match` sur la révision de départ ; copie de conflit à lui si le serveur a changé) | **verrou d'édition** (`edit.begin`, pris avant la lecture du fichier, bail de 60 s renouvelé, levé par `edit.end` en quittant le mode local, à la fermeture ou si l'application meurt) : le service ne remplace pas le fichier sous l'éditeur, il retient la version du serveur. Chaque Ctrl+S écrit le fichier ; si le serveur avait changé, le service fait la **copie de conflit de notre version** et l'original prend celle du serveur : l'éditeur continue sur la copie (enregistrements suivants dedans, verrou déplacé), bandeau « Modifié par … pendant que vous l'éditiez : ouvrir sa version » (F.3). Filet sans service à jour : avant d'écrire, vérifie que le fichier a toujours la révision ouverte (ou celle de son propre envoi), sinon écrit une copie de conflit |
+| Fichier du dossier Twake Drive, **édité en local** (ouvert hors ligne, préférence « toujours en local », récupération) | le **service** (`If-Match` sur la révision de départ ; copie de conflit à lui si le serveur a changé) | **verrou d'édition** (`edit.begin`, pris avant la lecture du fichier, bail de 60 s renouvelé, levé par `edit.end` en quittant le mode local, à la fermeture ou si l'application meurt) : le service ne remplace pas le fichier sous l'éditeur, il retient la version du serveur. Chaque Ctrl+S écrit le fichier ; si le serveur avait changé, le service fait la **copie de conflit de notre version** et l'original prend celle du serveur : l'éditeur continue sur la copie (enregistrements suivants dedans, verrou déplacé), bandeau « Modifié par … pendant que vous l'éditiez : ouvrir sa version » (F.3). Filet sans service à jour : avant d'écrire, vérifie que le fichier a toujours la révision ouverte ou, sinon, le dernier contenu que l'éditeur y a lu ou écrit (gardé au journal, pour une reprise après un plantage) ; sinon écrit une copie de conflit |
 | Fichier du dossier Twake Drive, **après une bascule** | le **service**, au retour seulement | pas de verrou (le service doit pouvoir rapatrier la sauvegarde finale de notre session). Ctrl+S → journal privé, **pas** le dossier Twake Drive (écrire tôt ferait la course avec cette sauvegarde finale → fausse divergence, D2 bis). Au retour : heuristique ; pas de divergence → attend que le fichier ait la révision courante (rapatriée), puis l'écrit ; divergence → crée la copie de conflit comme **nouveau fichier**, l'original n'est pas touché, et la fenêtre continue sur la copie en collaboratif (§ 5) |
 | **Sans fichier** dans un dossier Twake Drive du poste (macOS avant son intégration, service arrêté) | l'**éditeur** (`PUT If-Match`, `POST` de la copie), **seulement après une bascule** (F.1) | `ApiStore` : jamais ouvert hors ligne (refus clair : « il ne s'ouvre qu'en ligne ») ; après une bascule, journal privé puis envoi au retour. Un document ouvert par identifiant alors qu'il a un fichier dans le dossier Twake Drive passe par le service (`item.info {id}` → `local_path`) |
 
@@ -261,8 +261,8 @@ version que le service va remplacer).
 
 ## 7. Journal anti-plantage
 
-`<userData>/office/journal/<id>/` (700) : `entry.json` (fichier, magasin, origine, révision de départ, coupure),
-`snapshot.bin` (document lu dans la mémoire de l'éditeur, écrit de façon atomique 1,5 s après chaque rafale de
+`<userData>/office/journal/<id>/` (700) : `entry.json` (fichier, magasin, origine, révision de départ, md5 du dernier
+contenu lu ou enregistré, coupure), `snapshot.bin` (document lu dans la mémoire de l'éditeur, écrit de façon atomique 1,5 s après chaque rafale de
 modifications, à chaque Ctrl+S, à la bascule et à la fermeture), `media/`. État `editing` trouvé au démarrage =
 plantage → « Récupérer » (rouvre en local, puis envoi au retour du réseau) ; état `pending` (fermé avant d'avoir pu
 envoyer) → envoyé en tâche de fond dès que la plateforme répond. Effacé une fois le document sur la plateforme
@@ -286,10 +286,11 @@ envoyer) → envoyé en tâche de fond dès que la plateforme répond. Effacé u
 ## 9. Tests
 
 - Unitaires (`pnpm test`) : build d'`api.js`, polices, adresses, préchargement et cache hors ligne, heuristique D2 bis
-  (avec horloge simulée), journal (700, atomique), noms de copie de conflit (date locale), auteur (« Modifié par »),
-  règle x2t, attributs étendus, format interne ; avec un faux service : `item.info`, verrou (bail renouvelé, `edit.end`),
-  « garder à jour » seulement pour un contenu en cache, enregistrement qui suit la copie de conflit du service (F.3),
-  refus d'ouvrir hors ligne sans fichier dans le dossier Twake Drive (F.1). `office-engines.test.ts` (2026-12-22) :
+  (avec horloge simulée), journal (700, atomique), noms de copie de conflit
+  (date locale), auteur (« Modifié par »), règle x2t, attributs étendus, format interne ; avec un faux service :
+  `item.info`, verrou (bail renouvelé, `edit.end`), « garder à jour » seulement pour un contenu en cache, enregistrement
+  qui suit la copie de conflit du service (F.3), refus d'ouvrir hors ligne sans fichier dans le dossier Twake Drive (F.1) ;
+  nouvelle révision du même contenu, aussi après un plantage. `office-engines.test.ts` (2026-12-22) :
   registre et sélection du moteur (réglage, moteur de la plateforme, défaut, noms inconnus), reconnaissance d'une
   session OnlyOffice, réponses propres à l'adaptateur OnlyOffice derrière `OfficeEngine`.
 - Service : `ONLY=editlock tests/core/run.sh` (`tests/core/editlock-in-container.sh`, claire) : `item.info`, verrou
@@ -300,9 +301,11 @@ envoyer) → envoyé en tâche de fond dès que la plateforme répond. Effacé u
   n'est touché), OnlyOffice 10.0.0 de la stack, coupure réelle (`ip link set eth0 down`). Scénario `fonts` (2026-12-16) : un docx
   en Calibri, Cambria, Arial, Times New Roman et Courier New (`docx-fonts.py`) ouvert en ligne puis hors ligne ; vérifie
   que l'éditeur local charge Carlito, Caladea, Liberation Sans / Serif / Mono depuis le jeu de l'application et que le
-  nombre de pages est le même qu'en ligne (captures `08-13-polices-en-ligne.png`, `08-14-polices-libres-hors-ligne.png`). Côté hôte, `helper.mjs`
-  garde le réseau (copies de test, vérifications, « autre client »). Jeton de claire dans
-  `~/.config/tdesk/office-e2e/` (700), monté en lecture seule. `ONLY=assets,online,offline,switch,div,lock,crash,fonts`.
+  nombre de pages est le même qu'en ligne (captures `08-13-polices-en-ligne.png`, `08-14-polices-libres-hors-ligne.png`).
+  Scénario `recover` (2027-01-02) : document enregistré sans réseau, application plantée, réseau revenu avant la récupération.
+  Côté hôte, `helper.mjs` garde le réseau (copies de test, vérifications, « autre client »). Jeton de claire dans
+  `~/.config/tdesk/office-e2e/` (700), monté en lecture seule.
+  `ONLY=assets,online,offline,switch,div,lock,crash,recover,fonts`.
 
 ## 10. Limites, pas fait
 

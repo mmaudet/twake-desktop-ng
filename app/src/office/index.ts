@@ -198,7 +198,7 @@ export class OfficeManager {
       if (drivePathOf(p, mp) === null && !process.env.TDESK_OFFICE_ANY_MOUNT) throw new Error(`« ${p} » n'est pas dans votre Drive (${mp})`);
       const it = await mountItem(p);
       if (!it) throw new Error(`« ${path.basename(p)} » : identifiant Twake introuvable (service de synchronisation arrêté ?)`);
-      return new MountStore(p, it.id, it.rev, MIME[ext], this.api);
+      return this.journalFollows(new MountStore(p, it.id, it.rev, MIME[ext], this.api));
     }
     let meta: FileMeta;
     if (t.id) meta = await this.api.meta(t.id);
@@ -230,8 +230,16 @@ export class OfficeManager {
     return s;
   }
 
+  /** The crash-safety journal of a document keeps what was last written in the folder. */
+  private journalFollows(s: MountStore) {
+    s.onChange = () => {
+      try { this.journal.update(s.id, { baseMd5: s.baseMd5 }); } catch (e) { this.d.log('journal-follow-failed', { file: s.id, error: String(e) }); }
+    };
+    return s;
+  }
+
   private storeFromJournal(e: JournalEntry): DocumentStore {
-    if (e.store === 'mount' && e.mountPath) return new MountStore(e.mountPath, e.fileId, e.baseRev, e.mime, this.api);
+    if (e.store === 'mount' && e.mountPath) return this.journalFollows(new MountStore(e.mountPath, e.fileId, e.baseRev, e.mime, this.api, e.baseMd5));
     const meta: FileMeta = { id: e.fileId, rev: e.baseRev, md5: '', name: e.name, dirId: '', mime: e.mime, size: 0, uploadedBy: null, updatedAt: '' };
     return new ApiStore(meta, this.api);
   }

@@ -3,7 +3,8 @@
 // files from the mount, the editors come from the stack's OnlyOffice 10.0.0, the container's network is really cut
 // (ip link set eth0 down). Platform-side actions that must work while the container is offline go through the
 // host-side helper (helper.mjs) via files in $OUT/rpc.
-// Scenarios (ONLY=a,b): assets online offline switch div lock crash fonts        Screenshots: $OUT/screenshots/08-*.png
+// Scenarios (ONLY=a,b): assets online offline switch div lock crash recover fonts
+// Screenshots: $OUT/screenshots/08-*.png
 import { _electron as electron } from '@playwright/test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -13,7 +14,7 @@ const OUT = process.env.OUT || '/out';
 const SHOTS = path.join(OUT, 'screenshots');
 const LOGS = path.join(OUT, 'logs');
 for (const d of [SHOTS, LOGS]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); }
-const ONLY = (process.env.ONLY || 'assets,online,offline,switch,div,lock,crash,fonts').split(',').filter(Boolean);
+const ONLY = (process.env.ONLY || 'assets,online,offline,switch,div,lock,crash,recover,fonts').split(',').filter(Boolean);
 const TOKEN = '/secrets/token.json';
 const tok = JSON.parse(fs.readFileSync(TOKEN, 'utf8'));
 const DATA = '/tmp/office-sync', CACHE = '/tmp/office-cache', MNT = '/mnt/twake-claire';
@@ -170,7 +171,8 @@ async function ctrlS(page) {
 
 // ---------------------------------------------------------------- setup
 const FILES = { 'Polices.docx': 'gen:fonts', 'Plan.docx': 'Plan de lancement.docx', 'Local.docx': 'Plan de lancement.docx', 'Budget.xlsx': 'Budget 2027.xlsx', 'Comite.pptx': 'Présentation comité.pptx',
-  'Bascule.docx': 'Plan de lancement.docx', 'Divergence.docx': 'Plan de lancement.docx', 'Crash.docx': 'Plan de lancement.docx', 'Verrou.docx': 'Plan de lancement.docx' };
+  'Bascule.docx': 'Plan de lancement.docx', 'Divergence.docx': 'Plan de lancement.docx', 'Crash.docx': 'Plan de lancement.docx', 'Verrou.docx': 'Plan de lancement.docx',
+  'Reprise.docx': 'Plan de lancement.docx' };
 let setup;
 try {
   setup = await rpc('setup', { folder: FOLDER, files: FILES });
@@ -544,7 +546,39 @@ async function scCrash() {
   await closeApp();
 }
 
-const SC = { assets: scAssets, online: scOnline, offline: scOffline, switch: () => scSwitch(false), div: () => scSwitch(true), lock: scLock, crash: scCrash, fonts: scFonts };
+// Saved without the network, then a crash: the service sends that save while the app is down. The document recovered
+// goes on from it, which is not the version of somebody else.
+async function scRecover() {
+  const name = 'Reprise.docx', id = fid(name), a = M('s'), b = M('t');
+  await launch('recover-1');
+  await waitFor(() => office('online'), 15000);
+  fs.readFileSync(mp(name));
+  cutNetwork();
+  await waitFor(async () => !(await office('online')), 10000);
+  await office('open', { path: mp(name) });
+  const page = await pageOf((await waitMode(id, 'local', 60000)).winId);
+  await sleep(2000);
+  await typeMarker(page, 'docx', `Enregistré ${a}`, { first: true });
+  await ctrlS(page);
+  await typeMarker(page, 'docx', `Pas encore ${b}`);
+  await waitFor(async () => (await office('journalContains', id, [b]))?.[b], 15000, 500);
+  await app.evaluate(() => globalThis.__tdesk.office.crash()).catch(() => {});
+  await sleep(1500);
+  app = null;
+  restoreNetwork();
+  let c;
+  await waitFor(async () => { c = await rpc('check', { id, markers: [a, b] }); return c.found[a]; }, 60000, 1000);
+  check('application plantée, réseau revenu : le service envoie ce qui était enregistré', c.found[a] && !c.found[b], `rév. ${c.rev}`);
+  await launch('recover-2', { TDESK_OFFICE_RECOVER: 'auto' });
+  let s;
+  await waitFor(async () => { [s] = await office('sessions'); return ['online', 'error'].includes(s?.mode); }, 180000);
+  c = await rpc('check', { id, markers: [a, b] });
+  const named = (await rpc('list', { dirId: setup.dirId })).map(f => f.name).filter(n => n.startsWith('Reprise'));
+  check('document récupéré : tout est dans le même document, sans copie de conflit', s?.mode === 'online' && c.found[a] && c.found[b] && named.length === 1, JSON.stringify({ mode: s?.mode, found: c.found, named }));
+  await closeApp();
+}
+
+const SC = { assets: scAssets, online: scOnline, offline: scOffline, switch: () => scSwitch(false), div: () => scSwitch(true), lock: scLock, crash: scCrash, recover: scRecover, fonts: scFonts };
 if (setup) {
   for (const name of ONLY) {
     cur = name;

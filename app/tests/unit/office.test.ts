@@ -214,10 +214,12 @@ describe('editor and sync service', () => {
   type Item = { id: string; rev: string; state: string };
   const fake = (items: Record<string, Item>) => {
     const calls: [string, Record<string, unknown>][] = [];
+    /** A conflict copy the editor makes is sent at once. */
+    const copy = (p?: string): Item | undefined => (p?.includes(' (conflit ') && fs.existsSync(p) ? { id: p, rev: '1-c', state: 'cached' } : undefined);
     setSyncService({
       call: async (m, p) => {
         calls.push([m, p]);
-        const it = p.local_path ? items[p.local_path as string] : Object.values(items).find(i => i.id === p.id);
+        const at = (p.local_path ?? Object.keys(items).find(k => items[k].id === p.id)) as string, it = items[at] ?? copy(at);
         if (!it) throw Object.assign(new Error('no such item'), { code: -32004 });
         if (m === 'item.info') return { ...it, held_rev: null };
         if (m === 'edit.begin') return { id: it.id, rev: it.rev, locked: true };
@@ -297,6 +299,25 @@ describe('editor and sync service', () => {
     expect(await s.saveLocal(Buffer.from('mine 2'), 'cold')).toEqual({ where: 'mount' });
     expect(s.baseRev).toBe('2-p');
     expect(md5b64(fs.readFileSync(P))).toBe(md5b64(Buffer.from('mine 2')));
+    setSyncService(null);
+  });
+
+  it('a new revision of the content the edit was made from is not the version of somebody else', async () => {
+    const P = path.join(tmp(), 'Plan.docx');
+    fs.writeFileSync(P, 'v1');
+    const items: Record<string, Item> = { [P]: { id: 'P', rev: '1-p', state: 'cached' } };
+    fake(items);
+    const open = (baseMd5?: string) => new MountStore(P, 'P', '1-p', MIME, noApi, baseMd5);
+    const s = open();
+    await s.readOffline();
+    items[P] = { id: 'P', rev: '2-p', state: 'cached' }; // given a tag on the platform
+    expect(await s.saveLocal(Buffer.from('mine 1'), 'cold')).toEqual({ where: 'mount' });
+    items[P] = { id: 'P', rev: '3-p', state: 'cached' }; // sent by the service after a crash of this app
+    const recovered = open(s.baseMd5);
+    expect(await recovered.saveLocal(Buffer.from('mine 2'), 'cold')).toEqual({ where: 'mount' });
+    fs.writeFileSync(P, 'theirs'); items[P] = { id: 'P', rev: '4-p', state: 'cached' };
+    expect(await open(recovered.baseMd5).saveLocal(Buffer.from('mine 3'), 'cold')).toMatchObject({ where: 'conflict-copy' });
+    expect(fs.readFileSync(P, 'utf8')).toBe('theirs');
     setSyncService(null);
   });
 
