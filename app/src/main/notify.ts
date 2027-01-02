@@ -1,17 +1,29 @@
-// The notifications that lead somewhere.
+// The notifications of the app, on the three systems.
 import { Notification } from 'electron';
 import type { NotificationConstructorOptions } from 'electron';
 
-/** Electron forgets the click of a notification that nothing holds, and the user may come to it much later. */
+/** Those whose click opens something. The user may come to them hours later, and Electron forgets the click of a
+ *  notification that nothing holds (garbage collection). */
 const waiting = new Set<Notification>();
+let clickedAt = -Infinity;
 
-/** `click`: what it opens. `action`: its button (`options.actions`). */
-export function notify(options: NotificationConstructorOptions, on: { click: () => void; action: () => void }): void {
-  if (!Notification.isSupported()) return;
-  const n = new Notification(options), chosen = (then: () => void) => () => { waiting.delete(n); then(); };
-  waiting.add(n);
-  n.on('click', chosen(on.click));
-  n.on('action', chosen(on.action));
-  n.on('close', () => waiting.delete(n));
+/** Shows a notification: false where the system has none. `click`: what it opens. `action`: its button (`options.actions`). */
+export function notify(options: NotificationConstructorOptions, on: { click?: () => void; action?: () => void; show?: () => void } = {}): boolean {
+  if (!Notification.isSupported()) return false;
+  const n = new Notification(options), { click, action, show } = on;
+  if (click) {
+    waiting.add(n);
+    const chosen = (then: () => void) => () => { waiting.delete(n); clickedAt = Date.now(); then(); };
+    n.on('click', chosen(click));
+    if (action) n.on('action', chosen(action));
+    // Windows also says "closed" (timedOut) when it only leaves the screen: it can still be clicked in the notification centre.
+    n.on('close', e => { if (e.reason !== 'timedOut') waiting.delete(n); });
+  }
+  if (show) n.on('show', show);
   n.show();
+  return true;
 }
+
+/** macOS: a click on a notification activates the app too, just after, in the same way as a click on its icon in the
+ *  Dock. What the notification opens is enough. */
+export const notificationJustClicked = () => Date.now() - clickedAt < 1000;

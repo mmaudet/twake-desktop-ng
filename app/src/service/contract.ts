@@ -1,6 +1,6 @@
 // Contract between the Electron UI and the sync service (twake-sync) local API.
 //
-// Wire protocol (same as core/crates/twake-sync/src/rpc.rs on the lot 5 branch):
+// Wire protocol (same as core/crates/twake-service/src/rpc.rs):
 // JSON-RPC 2.0 over a Unix socket (mode 600), one JSON object per line in each direction.
 // A connection can chain requests. `subscribe` turns the connection into an event stream: the
 // server answers `{subscribed: true}` then pushes `{"method": "event", "params": ServiceEvent}`
@@ -20,6 +20,7 @@ export interface SyncStatus {
   conflicts: number;
   offline: boolean;
   paused: boolean;
+  /** All the contents kept on this computer, pinned ones included. */
   cache_bytes: number;
   cache_files: number;
   cache_limit_bytes: number;
@@ -135,6 +136,8 @@ export interface Conflict {
   // ---- Details for the dialog (twake-sync: local = conflict copy, remote = server version; modified_by: not yet) ----
   local?: { modified_at?: number; size?: number };
   remote?: { modified_at?: number; size?: number; modified_by?: string; trashed?: boolean };
+  /** The file is in a shared drive of someone else: the version not kept goes to the trash of that owner. */
+  shared_drive?: { owner?: string | null } | null;
 }
 
 export interface ServiceSettings {

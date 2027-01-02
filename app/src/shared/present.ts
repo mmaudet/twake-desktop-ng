@@ -15,6 +15,12 @@ export function formatBytes(n: number | undefined | null): string {
   return `${s}${nbsp}${units[u]}`;
 }
 
+/** What the contents take on this computer: those kept for good (« Préchargé »), those kept as long as there is room. */
+export function spaceKept(status: SyncStatus | null | undefined): { pinned: number; auto: number } {
+  const pinned = status?.pinned_bytes ?? 0;
+  return { pinned, auto: Math.max(0, (status?.cache_bytes ?? 0) - pinned) };
+}
+
 const pad = (n: number) => String(n).padStart(2, '0');
 export const clock = (at: number) => { const d = new Date(at * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
@@ -293,6 +299,13 @@ export function driveMoveNotice(e: ActivityEntry): { title: string; body: string
     title: `« ${name} » déplacé dans « ${drive} »`,
     body: 'Les membres de ce drive partagé y ont désormais accès. Son historique des versions n\'a pas suivi.',
   };
+}
+
+/** Where the version of a conflict that is not kept goes, to follow « dans ». A shared drive of someone else has no
+ *  trash of its own: the server uses the one of its owner, which a member does not find in their own Drive. */
+export function conflictTrash(c: Conflict): string {
+  if (!c.shared_drive) return 'la corbeille de Twake Drive';
+  return `la corbeille du propriétaire du drive partagé${c.shared_drive.owner ? `, ${c.shared_drive.owner}` : ''}`;
 }
 
 /** A change refused for good by the server (`ops.list {all}`, state `failed`), for the « Modifications refusées »

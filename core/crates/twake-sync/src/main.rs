@@ -4,11 +4,8 @@
 //! `stats`, `changed-since`, `mount` (FUSE 3 mount + sync engine + JSON-RPC API), `pin` /
 //! `unpin`, `conflicts`, `rpc` (tiny JSON-RPC client), `ops`, `push`, `dump`.
 
-mod engine;
 mod fs;
 mod kcache;
-mod rpc;
-mod search_rpc;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -20,6 +17,7 @@ use twake_core::cache::ContentCache;
 use twake_core::secrets::{Account, FileStore, SecretStore};
 use twake_core::store::Store;
 use twake_core::{PERSONAL_FEED, sync};
+use twake_service::{engine, rpc};
 
 #[derive(Parser)]
 #[command(version, about = "Twake Desktop NG sync service (prototype)")]
@@ -329,21 +327,21 @@ fn main() -> Result<()> {
             if *all_feeds {
                 engine::discover_shares(&c, &mut store)?;
             }
-            let mut stats = Vec::new();
-            for feed in store.feeds_to_pull()? {
-                if feed != PERSONAL_FEED && !*all_feeds {
-                    continue;
+            let st = sync::pull(&c, &mut store, *page_size)?;
+            let mut drives = Vec::new();
+            if *all_feeds {
+                let mut to_pull = sync::Drives::to_pull(&store)?;
+                while let Some((_, pulled)) = to_pull.pull_next(&c, &mut store, *page_size) {
+                    drives.push(pulled?);
                 }
-                stats.push(sync::pull_feed(&c, &mut store, &feed, *page_size)?);
             }
             // Deletions reported by the drives' feeds, once every feed was read.
             store.apply_deferred_deletes(&Default::default())?;
             engine::refresh_links(&mut store)?;
             let tree = store.tree_stats()?;
-            let st = stats.remove(0);
             println!(
                 "{}",
-                serde_json::json!({ "pull": st, "drives": stats, "tree": tree })
+                serde_json::json!({ "pull": st, "drives": drives, "tree": tree })
             );
         }
         Cmd::Ls { path, recursive } => {
@@ -723,11 +721,13 @@ fn mount(
 
     let cache = Arc::new(ContentCache::new(cache_dir)?);
     let pending_dir = data_dir.join("pending");
+    let kernel = Arc::new(kcache::KernelCache::default());
     let shared = Arc::new(engine::Shared::new(
         db_path.clone(),
         pending_dir.clone(),
         cache.clone(),
         client.clone(),
+        kernel.clone(),
     ));
     let (tx, rx) = std::sync::mpsc::channel::<engine::Wake>();
     shared.set_sender(tx.clone());
@@ -741,12 +741,18 @@ fn mount(
         Ok(_) => {}
         Err(e) => tracing::error!("pending folder reconciliation failed: {e}"),
     }
-    shared.kernel.set_watermark(store.local_seq()?);
-    shared
-        .kernel
+    kernel.set_watermark(store.local_seq()?);
+    kernel
         .disabled
         .store(!o.kernel_inval, std::sync::atomic::Ordering::Relaxed);
-    let mut fs = fs::TwakeFs::new(store, client.clone(), cache, pending_dir, shared.clone());
+    let mut fs = fs::TwakeFs::new(
+        store,
+        client.clone(),
+        cache,
+        pending_dir,
+        shared.clone(),
+        kernel.clone(),
+    );
     fs.ttl = Duration::from_secs_f64(o.ttl.max(0.0));
     // For `item.info {local_path}` (office editor): a plain directory until mounted.
     *shared.mountpoint.lock().unwrap() =
@@ -830,7 +836,7 @@ fn mount(
         bail!("{}: not a directory", mountpoint.display());
     }
     let session = fuser::spawn_mount(fs, mountpoint, &cfg).context("mount failed")?;
-    shared.kernel.set_notifier(session.notifier());
+    kernel.set_notifier(session.notifier());
     tracing::info!(mountpoint = %mountpoint.display(), ms = started.elapsed().as_millis() as u64, "mounted");
     session.join()?;
     let _ = std::fs::remove_file(rpc::socket_path(data_dir));
